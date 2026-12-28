@@ -688,6 +688,49 @@
   .camchip.ok{animation:badgePop .5s var(--spring) both}
   .metric.tick{animation:badgePop .45s var(--spring)}
 
+  /* ============ horizontal-overflow guard (iOS Safari, RTL) ============
+     Nothing may extend past the viewport at phone widths: the ambient
+     backdrop stays inside the screen, entrances move vertically only,
+     celebration stars are clipped to their card, and every card, bar
+     and button can shrink below its content size. overflow-x:clip
+     (unlike hidden) creates no scroll container, so the sticky shoot
+     bar keeps sticking to the viewport. */
+  html,body{overflow-x:hidden;overflow-x:clip;max-width:100%}
+  body::before{inset:0}
+  @keyframes ambientDrift{from{transform:translate3d(0,0,0) rotate(0deg)}
+    to{transform:translate3d(-1%,1%,0) rotate(.6deg)}}
+  .wrap{width:100%;max-width:min(1080px,100%);
+    padding-inline:max(14px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px))}
+  .hero,.card,footer,.steps,.drop,.guide-visual,.camstage,.review-stage,
+  .ba,.expframe,.print-preview,.btnrow,.sticky-actions,.guide-tips,
+  .camchips,.metrics,.checks,.manual,.spec,.chips{
+    max-width:100%;min-width:0}
+  .card,.hero,footer{overflow-x:clip}
+  .grid>*{min-width:0}
+  .fam-grid{grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr))}
+  img,video,canvas,svg{max-width:100%}
+  .btn,.fam-btn{max-width:100%;min-width:0;white-space:normal;
+    text-align:center;overflow-wrap:break-word}
+  .sticky-actions{width:100%}
+  #guidedShootBtn{flex:2 1 150px}
+  #guidedCancelBtn{flex:1 1 76px}
+  .guide-visual{width:100%}
+  .guide-visual .gline,.camguide .gline{left:4%;right:4%}
+  .guide-visual .gline span,.camguide .gline span{
+    max-width:72%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* checks enter vertically: a sideways pre-state pushed them past the
+     card edge and widened the page in RTL */
+  .check{transform:translateY(16px) scale(.97)}
+  .check.show{transform:none}
+  /* celebration stars stay inside their host card */
+  .verdict,.meterlbl,.print-hint{overflow-x:clip}
+  @keyframes stepGlow{0%,100%{transform:scale(1.015)}50%{transform:scale(1.04)}}
+  @media (max-width:560px){
+    #guidedShootBtn{font-size:16px;padding-inline:12px}
+    #guidedCancelBtn{padding-inline:10px}
+    .card{padding-inline:16px}
+  }
+
   @media (prefers-reduced-motion: reduce){
     *,*::before,*::after{animation:none!important;transition-duration:.001s!important;
       transition-delay:0s!important}
@@ -766,6 +809,7 @@
       <label class="btn btn-gold js-guided-picker" id="guidedShootBtn" for="guidedInput" tabindex="0" role="button" data-file-label>📸 افتح كاميرا الجوال الآن</label>
       <button class="btn btn-ghost" id="guidedCancelBtn" type="button">إلغاء</button>
     </div>
+    <div class="camnotice" role="note"><b>تنبيه الاتجاه:</b> معاينة الكاميرا الأمامية معكوسة كمرآة، والصورة المحفوظة بالاتجاه الحقيقي الصحيح لصورة DV. لذلك قد تبدو الجهات مختلفة عن المعاينة — هذا طبيعي، ولا تعكسها.</div>
     <div class="guide-tips">
       <div class="guide-tip">🧱 <b>حائط أبيض صافي</b> خلفك.</div>
       <div class="guide-tip">💡 <b>إضاءة متساوية</b> — واجه نافذة، بلا ظل على نصف الوجه.</div>
@@ -791,6 +835,7 @@
       <div class="oval" aria-hidden="true"></div>
       <div class="eye" aria-hidden="true"></div>
     </div>
+    <div class="camnotice" role="note" style="margin:0 0 16px"><b>تنبيه الاتجاه:</b> معاينة الكاميرا الأمامية معكوسة كمرآة، والصورة المحفوظة بالاتجاه الحقيقي الصحيح لصورة DV. لذلك قد تبدو الجهات مختلفة عن المعاينة — هذا طبيعي، ولا تعكسها.</div>
     <div class="verdict checking" id="reviewVerdict" aria-live="polite">جارٍ فحص حجم الرأس ومستوى العينين والتوسيط والخلفية والإضاءة والحدة…</div>
     <ul class="checks" id="reviewChecks"></ul>
     <div class="btnrow sticky-actions">
@@ -1016,8 +1061,15 @@ try{reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)").matches}
 function animateIn(el){
   if(!el||reducedMotion)return;
   el.classList.remove("reveal","in","card-pop");
-  el.style.animationDelay="";
+  el.style.animationDelay="";el.style.transform="";
   void el.offsetWidth;el.classList.add("card-pop");
+  /* drop the entrance class when it finishes so no transform can
+     linger and shift the card sideways afterwards */
+  el.addEventListener("animationend",function done(e){
+    if(e.target!==el)return;
+    el.removeEventListener("animationend",done);
+    el.classList.remove("card-pop");el.style.transform="";
+  });
 }
 function celebrate(el){
   if(!el||reducedMotion)return;
@@ -1088,7 +1140,7 @@ document.addEventListener("pointerdown",function(e){
     var r=t.getBoundingClientRect();if(!r.width||!r.height)return;
     var px=(e.clientX-r.left)/r.width-0.5,py=(e.clientY-r.top)/r.height-0.5;
     touchCard=t;t.classList.add("tilting");
-    t.style.transform="perspective(950px) rotateX("+(-py*2.6).toFixed(2)+"deg) rotateY("+(px*2.6).toFixed(2)+"deg) scale(.995)";
+    t.style.transform="perspective(950px) rotateX("+(-py*1.6).toFixed(2)+"deg) rotateY("+(px*1.6).toFixed(2)+"deg) scale(.992)";
   },{passive:true});
   function touchRelease(){
     if(!touchCard)return;
@@ -1098,6 +1150,13 @@ document.addEventListener("pointerdown",function(e){
   }
   document.addEventListener("pointerup",touchRelease,{passive:true});
   document.addEventListener("pointercancel",touchRelease,{passive:true});
+  /* scrolling clears any touch tilt at once: a tilted full-width card
+     must never widen the page or leave it panned sideways */
+  window.addEventListener("scroll",function(){
+    if(!touchCard)return;
+    touchCard.classList.remove("tilting");touchCard.style.transform="";
+    touchCard=null;
+  },{passive:true});
   var fine=false;
   try{fine=window.matchMedia("(hover:hover) and (pointer:fine)").matches}catch(e){}
   if(!fine)return;
@@ -1111,7 +1170,7 @@ document.addEventListener("pointerdown",function(e){
     if(!r.width||!r.height)return;
     var px=(e.clientX-r.left)/r.width-0.5,py=(e.clientY-r.top)/r.height-0.5;
     current=t;t.classList.add("tilting");
-    t.style.transform="perspective(950px) rotateX("+(-py*2.4).toFixed(2)+"deg) rotateY("+(px*2.4).toFixed(2)+"deg) translateY(-2px)";
+    t.style.transform="perspective(950px) rotateX("+(-py*2.4).toFixed(2)+"deg) rotateY("+(px*2.4).toFixed(2)+"deg) translateY(-2px) scale(.997)";
   },{passive:true});
   document.addEventListener("pointerout",function(e){
     if(current&&!(e.relatedTarget&&current.contains(e.relatedTarget))){
@@ -1127,7 +1186,11 @@ document.addEventListener("pointerdown",function(e){
       if(!en.isIntersecting)return;
       en.target.classList.add("in");
       io.unobserve(en.target);
-      setTimeout(function(){en.target.style.animationDelay=""},1200);
+      setTimeout(function(){
+        en.target.style.animationDelay="";
+        en.target.classList.remove("reveal","in");
+        en.target.style.transform="";
+      },1500);
     });
   },{threshold:0.01,rootMargin:"0px 0px 150px 0px"});
   document.querySelectorAll(".card,footer").forEach(function(el,i){
