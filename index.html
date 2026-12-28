@@ -99,7 +99,31 @@
   .file-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;
     overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;
     border:0;opacity:0}
-  label.btn,label.fam-btn{cursor:pointer}
+  label.btn,label.fam-btn{cursor:pointer;-webkit-user-select:none;user-select:none;
+    touch-action:manipulation;-webkit-touch-callout:none}
+  /* guided shoot/retake controls always sit above card decoration */
+  #guidedCard .btnrow,#reviewCard .btnrow{position:relative;z-index:2}
+  /* the shoot/retake bar sticks to the bottom of the screen while its
+     card is in view, so the main action is never buried under the
+     guide model or the tips on a phone */
+  #guidedCard .sticky-actions,#reviewCard .sticky-actions{
+    position:sticky;z-index:6;
+    bottom:max(10px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+    margin-top:16px;padding:8px;border-radius:999px;
+    background:rgba(255,254,250,.94);border:1px solid var(--line);
+    box-shadow:var(--shadow);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+  #guidedShootBtn{flex:2 1 190px;min-height:56px;font-size:17px}
+  #guidedCancelBtn{flex:1 1 84px;min-height:56px}
+  #reviewCard .sticky-actions{border-radius:30px}
+  #reviewCard .sticky-actions .btn{flex:1 1 130px;min-height:54px}
+  @media (max-width:560px){
+    /* compact guide model so title + model + shoot button fit the
+       first phone screen without scrolling */
+    .guide-visual{max-width:min(272px,74vw)}
+    #guidedCard .sub{margin-bottom:12px}
+    .guide-tips{gap:8px;margin-top:14px}
+    .guide-tip{padding:10px 14px;font-size:13.5px}
+  }
   .btn.is-disabled{opacity:.45;pointer-events:none}
 
   /* ---------- upload ---------- */
@@ -256,6 +280,20 @@
     box-shadow:var(--shadow)}
   .camstage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
     transform:scaleX(-1);display:block}
+  /* mirror preview for the front camera only; rear preview is true-view */
+  .camstage.rear video{transform:none}
+  .camflip{position:absolute;top:12px;inset-inline-start:12px;z-index:3;
+    border:1px solid rgba(255,255,255,.55);border-radius:999px;padding:10px 17px;
+    min-height:46px;font-weight:800;font-size:14.5px;color:#fff;cursor:pointer;
+    background:rgba(61,35,20,.82);box-shadow:0 10px 26px rgba(29,18,8,.4);
+    transition:transform .18s var(--spring),opacity .2s var(--ease)}
+  .camflip:hover{transform:translateY(-1.5px)}
+  .camflip:active{transform:scale(.96)}
+  .camflip[disabled]{opacity:.45;pointer-events:none}
+  .camflip:focus-visible{outline:3px solid rgba(255,205,130,.85);outline-offset:2px}
+  .camnotice{margin-top:14px;border-radius:24px;padding:14px 17px;line-height:1.9;
+    font-size:14.5px;font-weight:600;color:var(--ink);
+    background:var(--warn-bg);border:1px solid #ecd28a}
   .camguide{position:absolute;inset:0;pointer-events:none}
   .camguide .oval{position:absolute;left:50%;top:9%;width:57%;height:66%;
     transform:translateX(-50%);border:3px dashed rgba(255,255,255,.92);border-radius:50%;
@@ -575,7 +613,7 @@
   <!-- guided system-camera capture -->
   <section class="card hidden" id="guidedCard">
     <h2>📸 التصوير الموجّه بكاميرا الجوال</h2>
-    <p class="sub">سنفتح كاميرا جوالك نفسها (الأمامية) — لا حاجة لإذن متصفح. قبل الفتح، جهّز نفسك كما في النموذج: وجهك داخل الإطار البيضاوي وعيناك على الخط الأخضر. فور عودة الصورة سأفحص محاذاتها مباشرة، وإن احتاجت ضبطاً أخبرك بالضبط وش تعدّل وتعيد التصوير بضغطة واحدة.</p>
+    <p class="sub">جهّز نفسك كما في النموذج: وجهك داخل الإطار البيضاوي وعيناك على الخط الأخضر، ثم اضغط الزر الذهبي — يفتح كاميرا جوالك نفسها، وفور عودة الصورة أفحص محاذاتها.</p>
     <div class="active-banner hidden" id="guidedTargetLabel"></div>
     <div class="guide-visual" aria-hidden="true">
       <div class="sil-body"></div><div class="sil-head"></div>
@@ -584,15 +622,15 @@
       <div class="gline eye"><span>مستوى العينين</span></div>
       <div class="gline chin"><span>الذقن</span></div>
     </div>
-    <div class="guide-tips">
-      <div class="guide-tip">🧱 <b>حائط أبيض صافي</b> خلفك، بلا أبواب أو صور أو عناصر.</div>
-      <div class="guide-tip">💡 <b>إضاءة متساوية</b> على وجهك — واجه نافذة، وتجنّب الظل على نصف الوجه.</div>
-      <div class="guide-tip">😐 <b>وجه مقابل للكاميرا</b> مباشرة، تعبير محايد، عينان مفتوحتان، بدون نظارة.</div>
-      <div class="guide-tip">📏 <b>مسافة ذراع تقريباً</b> — يظهر رأسك وكتفاك مع هامش حول الرأس، ولا تقرّب أكثر.</div>
-    </div>
-    <div class="btnrow">
+    <div class="btnrow sticky-actions">
       <label class="btn btn-gold js-guided-picker" id="guidedShootBtn" for="guidedInput" tabindex="0" role="button" data-file-label>📸 افتح كاميرا الجوال الآن</label>
       <button class="btn btn-ghost" id="guidedCancelBtn" type="button">إلغاء</button>
+    </div>
+    <div class="guide-tips">
+      <div class="guide-tip">🧱 <b>حائط أبيض صافي</b> خلفك.</div>
+      <div class="guide-tip">💡 <b>إضاءة متساوية</b> — واجه نافذة، بلا ظل على نصف الوجه.</div>
+      <div class="guide-tip">😐 <b>وجه مقابل</b> للكاميرا، تعبير محايد، بدون نظارة.</div>
+      <div class="guide-tip">📏 <b>مسافة ذراع</b> — رأسك وكتفاك مع هامش حول الرأس.</div>
     </div>
     <div class="guided-help hidden" role="status">
       <b>إذا لم تفتح الكاميرا وبقيت الصفحة كما هي:</b> جرّب الزر التالي — يفتح قائمة الآيفون نفسها وفيها «التقاط صورة» و«مكتبة الصور». أو صوّر بتطبيق الكاميرا ثم اختر الصورة من هنا؛ فحص المحاذاة نفسه سيعمل عليها.
@@ -615,9 +653,9 @@
     </div>
     <div class="verdict checking" id="reviewVerdict" aria-live="polite">جارٍ فحص حجم الرأس ومستوى العينين والتوسيط والخلفية والإضاءة والحدة…</div>
     <ul class="checks" id="reviewChecks"></ul>
-    <div class="btnrow">
-      <label class="btn btn-gold js-guided-picker is-disabled" id="reviewRetakeBtn" for="guidedInput" tabindex="0" role="button" data-file-label aria-disabled="true">🔁 إعادة تصوير</label>
-      <button class="btn btn-ghost" id="reviewUseBtn" type="button" disabled>استخدامها رغم ذلك</button>
+    <div class="btnrow sticky-actions">
+      <label class="btn btn-gold js-guided-picker" id="reviewRetakeBtn" for="guidedInput" tabindex="0" role="button" data-file-label aria-disabled="false">🔁 إعادة تصوير</label>
+      <button class="btn btn-ghost" id="reviewUseBtn" type="button">استخدامها رغم ذلك</button>
       <button class="btn btn-ghost" id="reviewCancelBtn" type="button">إلغاء</button>
     </div>
     <div class="guided-help hidden" role="status">
@@ -632,10 +670,12 @@
   <!-- live guided camera -->
   <section class="card hidden" id="cameraCard">
     <h2>📸 التصوير المباشر بالإطار التوجيهي</h2>
-    <p class="sub">قف أمام حائط أبيض صافي بإضاءة متساوية، وضع وجهك داخل الإطار البيضاوي بحيث تكون عيناك على الخط الأخضر وذقنك قرب خط الذقن. المعاينة معكوسة كمرآة لتسهيل الضبط، والصورة الملتقطة تُحفظ بالاتجاه الصحيح. كل شيء داخل متصفحك — لا يُرفع أي بث أو صورة لأي خادم. إن رفضت إذن الكاميرا، يمكنك السماح من إعدادات الموقع في المتصفح، أو استخدام «التصوير الموجّه بكاميرا الجوال» فهو يعمل دائماً.</p>
+    <p class="sub">قف أمام حائط أبيض صافي بإضاءة متساوية، وضع وجهك داخل الإطار البيضاوي بحيث تكون عيناك على الخط الأخضر وذقنك قرب خط الذقن. معاينة الكاميرا الأمامية معكوسة كمرآة لتسهيل الضبط، ومعاينة الخلفية غير معكوسة، والصورة الملتقطة تُحفظ بالاتجاه الصحيح في الحالتين. زر «تبديل للكاميرا الخلفية» داخل المعاينة يبدّل بين الأمامية والخلفية — الخلفية أوضح عادةً إن صوّرك شخص آخر. كل شيء داخل متصفحك — لا يُرفع أي بث أو صورة لأي خادم. إن رفضت إذن الكاميرا، يمكنك السماح من إعدادات الموقع في المتصفح، أو استخدام «التصوير الموجّه بكاميرا الجوال» فهو يعمل دائماً.</p>
     <div class="active-banner hidden" id="camTargetLabel"></div>
     <div class="camstage" id="camStage">
       <video id="camVideo" playsinline webkit-playsinline muted autoplay></video>
+      <button class="camflip" id="camFlipBtn" type="button" disabled
+        aria-label="تبديل للكاميرا الخلفية">🔄 تبديل للكاميرا الخلفية</button>
       <div class="camguide" aria-hidden="true">
         <div class="vline"></div>
         <div class="oval"></div>
@@ -646,11 +686,13 @@
       <div class="camhint" id="camHint">جارٍ فتح الكاميرا…</div>
     </div>
     <div class="camchips" aria-live="polite">
+      <span class="camchip" id="chipCam">الكاميرا: الأمامية</span>
       <span class="camchip" id="chipAlign">المحاذاة: —</span>
       <span class="camchip" id="chipBg">الخلفية: —</span>
       <span class="camchip" id="chipLight">الإضاءة: —</span>
     </div>
     <div class="camerr hidden" id="camErr"></div>
+    <div class="camnotice hidden" id="camNotice" role="status" aria-live="polite"></div>
     <div class="camrow">
       <button class="btn btn-ghost" id="camCloseBtn" type="button">إغلاق الكاميرا</button>
       <button class="shutter" id="shutterBtn" type="button" aria-label="التقاط الصورة" disabled></button>
@@ -1535,7 +1577,7 @@ function openGuided(targetId){
   $("reviewCard").classList.add("hidden");
   $("guidedCard").classList.remove("hidden");
   animateIn($("guidedCard"));
-  $("guidedCard").scrollIntoView({behavior:"smooth"});
+  $("guidedCard").scrollIntoView({behavior:"smooth",block:"start"});
   /* warm up the face detector while the user reads the guide / shoots */
   loadFaceLib();
 }
@@ -1545,13 +1587,14 @@ function openGuided(targetId){
    appeared dead.) This handler only arms a fallback hint in case nothing
    opened: if the page never loses focus/visibility, show the help box with
    the iPhone sheet alternative instead of leaving a dead end. */
-var guidedHelpTimer=null,guidedPickerOpened=false;
+var guidedHelpTimer=null,guidedPickerOpened=false,guidedArmedAt=0;
 function hideGuidedHelp(){
   if(guidedHelpTimer){clearTimeout(guidedHelpTimer);guidedHelpTimer=null}
   document.querySelectorAll(".guided-help").forEach(function(el){el.classList.add("hidden")});
 }
 function armGuidedPicker(){
   guidedPickerOpened=false;
+  guidedArmedAt=Date.now();
   hideGuidedHelp();
   guidedHelpTimer=setTimeout(function(){
     guidedHelpTimer=null;
@@ -1563,6 +1606,19 @@ window.addEventListener("blur",function(){guidedPickerOpened=true});
 window.addEventListener("pagehide",function(){guidedPickerOpened=true});
 document.addEventListener("visibilitychange",function(){
   if(document.hidden)guidedPickerOpened=true;
+});
+/* Camera/picker closed (shot taken or cancelled): the page regains
+   focus — the fallback hint must not linger as if nothing opened.
+   The 1s guard ignores the focus shift caused by the tap itself. */
+window.addEventListener("focus",function(){
+  if(guidedArmedAt&&Date.now()-guidedArmedAt>1000){
+    guidedPickerOpened=true;guidedArmedAt=0;hideGuidedHelp();
+  }
+});
+[guidedInput,$("guidedPickInput")].forEach(function(inp){
+  inp.addEventListener("cancel",function(){
+    guidedPickerOpened=true;guidedArmedAt=0;hideGuidedHelp();
+  });
 });
 document.querySelectorAll(".js-guided-picker").forEach(function(lbl){
   lbl.addEventListener("click",function(ev){
@@ -1593,7 +1649,10 @@ function cancelGuided(){
 }
 function onGuidedFile(input){
   var file=input.files&&input.files[0];
+  /* reset the value so retaking / re-picking the same photo fires
+     change again instead of appearing dead */
   input.value="";
+  guidedPickerOpened=true;guidedArmedAt=0;
   hideGuidedHelp();
   if(file)reviewGuided(file);
   /* no file = user closed the camera without shooting; guide stays put */
@@ -1622,16 +1681,29 @@ function loadFaceLib(){
     return Promise.resolve(true);
   if(faceLibPromise)return faceLibPromise;
   faceLibPromise=new Promise(function(resolve){
+    var done=false;
+    function finish(ok){
+      if(done)return;done=true;
+      /* a failed/timed-out load is never cached: the next attempt
+         retries from scratch instead of failing forever */
+      if(!ok)faceLibPromise=null;
+      resolve(ok);
+    }
+    /* hard cap: a hung CDN must never hang the verdict */
+    setTimeout(function(){finish(false)},12000);
     function loadModel(){
-      window.faceapi.nets.tinyFaceDetector
-        .loadFromUri("https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model")
-        .then(function(){resolve(true)},function(){resolve(false)});
+      if(!window.faceapi||!window.faceapi.nets){finish(false);return}
+      try{
+        window.faceapi.nets.tinyFaceDetector
+          .loadFromUri("https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model")
+          .then(function(){finish(true)},function(){finish(false)});
+      }catch(e){finish(false)}
     }
     if(window.faceapi){loadModel();return}
     var sc=document.createElement("script");
     sc.src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js";
     sc.onload=loadModel;
-    sc.onerror=function(){resolve(false)};
+    sc.onerror=function(){finish(false)};
     document.head.appendChild(sc);
   });
   return faceLibPromise;
@@ -1647,7 +1719,6 @@ function detectFaces(img,W,H){
       .sort(function(a,b){return b.width*b.height-a.width*a.height});
   }
   function viaLib(){
-    var timeout=new Promise(function(res){setTimeout(function(){res(null)},20000)});
     var run=loadFaceLib().then(function(ok){
       if(!ok||!window.faceapi)return null;
       return window.faceapi.detectAllFaces(c,
@@ -1655,18 +1726,22 @@ function detectFaces(img,W,H){
         .then(function(dets){
           return unscale(dets.map(function(d){return d.box}));
         },function(){return null});
-    });
-    return Promise.race([run,timeout]);
+    },function(){return null});
+    return run;
   }
+  var work;
   if("FaceDetector" in window){
     try{
       var fd=new window.FaceDetector({maxDetectedFaces:3,fastMode:false});
-      return fd.detect(c).then(function(faces){
+      work=fd.detect(c).then(function(faces){
         return unscale(faces.map(function(f){return f.boundingBox}));
       },function(){return viaLib()});
-    }catch(e){return viaLib()}
-  }
-  return viaLib();
+    }catch(e){work=viaLib()}
+  }else work=viaLib();
+  /* overall cap whichever detector runs: past this the verdict falls
+     back to the manual-alignment guidance instead of spinning */
+  var timeout=new Promise(function(res){setTimeout(function(){res(null)},9000)});
+  return Promise.race([work,timeout]).then(function(r){return r},function(){return null});
 }
 
 /* instant alignment verdict for one guided shot */
@@ -1769,10 +1844,16 @@ function reviewGuided(file){
   $("reviewImg").src=guided.url;
   var verdict=$("reviewVerdict");
   verdict.className="verdict checking";
-  verdict.textContent="جارٍ فحص المحاذاة… لحظات.";
+  verdict.textContent="جارٍ فحص المحاذاة… لحظات. لا تحتاج تنتظر: «إعادة تصوير» و«استخدامها رغم ذلك» يعملان الآن أيضاً.";
   $("reviewChecks").innerHTML="";
-  setRetakeEnabled(false);
-  $("reviewUseBtn").disabled=true;
+  /* never trap the user behind the check: both actions stay live
+     while detection runs, however slow the model download is */
+  setRetakeEnabled(true);
+  $("reviewUseBtn").disabled=false;
+  $("reviewUseBtn").textContent="استخدامها رغم ذلك";
+  $("reviewUseBtn").className="btn btn-ghost";
+  $("reviewRetakeBtn").textContent="🔁 إعادة تصوير";
+  $("reviewRetakeBtn").className="btn btn-gold";
   placeGuidedCards();
   $("guidedCard").classList.add("hidden");
   $("reviewCard").classList.remove("hidden");
@@ -1783,7 +1864,9 @@ function reviewGuided(file){
   img.onload=function(){
     if(token!==guided.token)return;
     var W=img.naturalWidth,H=img.naturalHeight;
-    var a=analyzeImage(img,W,H);
+    var a;
+    try{a=analyzeImage(img,W,H)}
+    catch(e){a={whitePct:0,brightness:150,sharpness:200}}
     detectFaces(img,W,H).then(function(faces){
       if(token!==guided.token)return;
       var res=guidedVerdict(W,H,a,faces);
@@ -1825,17 +1908,105 @@ function reviewGuided(file){
     verdict.className="verdict bad pop";
     verdict.innerHTML="<b>تعذّرت قراءة الصورة الملتقطة.</b> اضغط «إعادة تصوير» وحاول مرة أخرى.";
     setRetakeEnabled(true);
+    $("reviewUseBtn").disabled=false;
   };
   img.src=guided.url;
+  /* watchdog: if anything above ever stalls (decode, detector, CDN),
+     the manual fallback verdict appears instead of endless checking */
+  setTimeout(function(){
+    if(token!==guided.token)return;
+    if(!$("reviewCard").classList.contains("hidden")&&
+       verdict.classList.contains("checking")){
+      $("reviewStage").classList.remove("scanning");
+      verdict.className="verdict bad pop";
+      verdict.innerHTML="<b>طال الفحص التلقائي.</b> قارن صورتك بالإطار البيضاوي والخط الأخضر بنفسك: إن كان وجهك داخله كاملاً وعيناك على الخط، اضغط «استخدامها رغم ذلك»، وإلا «إعادة تصوير».";
+      setRetakeEnabled(true);
+      $("reviewUseBtn").disabled=false;
+    }
+  },14000);
 }
 
 /* ---------- live guided camera ---------- */
-var cam={stream:null,timer:null,auto:false,stable:0,detector:null,busy:false,opening:false};
+/* facing ("user" front / "environment" rear) is kept for the whole
+   session, so reopening the live camera — including from a family
+   card, which shares this same section — reuses the last choice. */
+var cam={stream:null,timer:null,auto:false,stable:0,detector:null,busy:false,
+  opening:false,switching:false,facing:"user"};
 var camVideo=$("camVideo"),camStage=$("camStage"),camHint=$("camHint"),camErr=$("camErr");
 function setChip(id,txt,cls){var e=$(id);e.textContent=txt;e.className="camchip"+(cls?" "+cls:"")}
 function camSetControlsEnabled(on){
   $("shutterBtn").disabled=!on;
   $("autoCapBtn").disabled=!on;
+  $("camFlipBtn").disabled=!on;
+}
+function camFacingLabel(f){return f==="environment"?"الخلفية":"الأمامية"}
+/* Reflect cam.facing in the UI: flip-button text names the camera you
+   would switch TO, the chip names the current one, and the preview is
+   mirrored only for the front camera. */
+function updateCamFacingUI(){
+  var rear=cam.facing==="environment";
+  camStage.classList.toggle("rear",rear);
+  var btn=$("camFlipBtn");
+  btn.textContent="🔄 تبديل للكاميرا "+camFacingLabel(rear?"user":"environment");
+  btn.setAttribute("aria-label","تبديل للكاميرا "+camFacingLabel(rear?"user":"environment"));
+  setChip("chipCam","الكاميرا: "+camFacingLabel(cam.facing),"");
+}
+function camNotice(msg){
+  var n=$("camNotice");
+  if(msg){n.textContent=msg;n.classList.remove("hidden")}
+  else{n.textContent="";n.classList.add("hidden")}
+}
+/* Open a stream for one facing: exact first, then ideal, then plain
+   facingMode, then any camera. Permission/policy refusals are not
+   retried — simpler constraints cannot change them. If the browser
+   reports the actual facingMode and it is not the one requested (the
+   video:true fallback can hand back the other camera), that counts as
+   failure so the preview mirroring never lies about the camera. */
+function getCamStream(facing){
+  var attempts=[
+    {video:{facingMode:{exact:facing},width:{ideal:1280},height:{ideal:1280}},audio:false},
+    {video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:1280}},audio:false},
+    {video:{facingMode:facing},audio:false},
+    {video:true,audio:false}
+  ];
+  function tryAttempt(i){
+    return navigator.mediaDevices.getUserMedia(attempts[i]).then(function(stream){
+      var track=stream.getVideoTracks&&stream.getVideoTracks()[0];
+      var actual=track&&track.getSettings?track.getSettings().facingMode:null;
+      if(actual&&actual!==facing){
+        stream.getTracks().forEach(function(t){t.stop()});
+        var e=new Error("wrong facingMode: "+actual);e.name="OverconstrainedError";
+        throw e;
+      }
+      return stream;
+    }).catch(function(err){
+      var n=err&&err.name;
+      var retryable=(n==="OverconstrainedError"||n==="NotFoundError"||
+        n==="DevicesNotFoundError"||n==="TypeError"||
+        n==="NotReadableError"||n==="TrackStartError"||n==="AbortError");
+      if(retryable&&i<attempts.length-1)return tryAttempt(i+1);
+      throw err;
+    });
+  }
+  return tryAttempt(0);
+}
+/* Attach a fresh stream and (re)start preview + alignment ticks. */
+function attachCamStream(stream,facing){
+  cam.stream=stream;cam.facing=facing;cam.stable=0;
+  camVideo.srcObject=stream;
+  updateCamFacingUI();
+  camSetControlsEnabled(true);
+  var playPromise=null;
+  try{playPromise=camVideo.play()}catch(e){playPromise=null}
+  if(playPromise&&playPromise.catch)playPromise.catch(function(){/* preview starts on metadata */});
+  camHint.textContent="ضع وجهك داخل الإطار البيضاوي وعينيك على الخط الأخضر";
+  if("FaceDetector" in window&&!cam.detector){
+    try{cam.detector=new window.FaceDetector({maxDetectedFaces:1,fastMode:true})}catch(e){cam.detector=null}
+  }
+  if(!cam.detector)
+    camHint.textContent="كشف الوجه غير متاح في متصفحك — اضبط وجهك يدوياً داخل الإطار ثم اضغط زر الالتقاط";
+  if(cam.timer)clearInterval(cam.timer);
+  cam.timer=setInterval(camTick,450);
 }
 function camErrorText(err){
   var name=err&&err.name;
@@ -1913,52 +2084,63 @@ function openLiveCamera(targetId){
   $("cameraCard").classList.remove("hidden");
   animateIn($("cameraCard"));
   camErr.classList.add("hidden");
+  camNotice(null);
+  updateCamFacingUI();
   setChip("chipAlign","المحاذاة: —","");
   setChip("chipBg","الخلفية: —","");
   setChip("chipLight","الإضاءة: —","");
-  camHint.textContent="جارٍ فتح الكاميرا… اسمح بالوصول إن طلب المتصفح إذناً.";
+  camHint.textContent="جارٍ فتح الكاميرا "+camFacingLabel(cam.facing)+"… اسمح بالوصول إن طلب المتصفح إذناً.";
   /* Called synchronously inside the user's tap (gesture preserved).
-     Fallback chain: preferred front camera → plain facingMode → any camera.
-     Permission/policy refusals (NotAllowed/Security) are not retried:
-     simpler constraints cannot change them and would only re-prompt. */
-  var attempts=[
-    {video:{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:1280}},audio:false},
-    {video:{facingMode:"user"},audio:false},
-    {video:true,audio:false}
-  ];
+     Opens the session's chosen facing (front by default; rear if the
+     user switched earlier). If the rear camera cannot open, fall back
+     to the front one with a clear notice instead of a dead preview. */
+  var want=cam.facing;
   cam.opening=true;
-  function tryAttempt(i){
-    return navigator.mediaDevices.getUserMedia(attempts[i]).catch(function(err){
-      var n=err&&err.name;
-      var retryable=(n==="OverconstrainedError"||n==="NotFoundError"||
-        n==="DevicesNotFoundError"||n==="TypeError"||
-        n==="NotReadableError"||n==="TrackStartError"||n==="AbortError");
-      if(retryable&&i<attempts.length-1)return tryAttempt(i+1);
-      throw err;
-    });
-  }
-  var opening=tryAttempt(0);
+  var opening=getCamStream(want);
   $("cameraCard").scrollIntoView({behavior:"smooth"});
   opening.then(function(stream){
     cam.opening=false;
-    cam.stream=stream;camVideo.srcObject=stream;
-    camSetControlsEnabled(true);
-    var playPromise=null;
-    try{playPromise=camVideo.play()}catch(e){playPromise=null}
-    if(playPromise&&playPromise.catch)playPromise.catch(function(){/* preview starts on metadata */});
-    camHint.textContent="ضع وجهك داخل الإطار البيضاوي وعينيك على الخط الأخضر";
-    if("FaceDetector" in window&&!cam.detector){
-      try{cam.detector=new window.FaceDetector({maxDetectedFaces:1,fastMode:true})}catch(e){cam.detector=null}
-    }
-    if(!cam.detector)
-      camHint.textContent="كشف الوجه غير متاح في متصفحك — اضبط وجهك يدوياً داخل الإطار ثم اضغط زر الالتقاط";
-    if(cam.timer)clearInterval(cam.timer);
-    cam.timer=setInterval(camTick,450);
+    attachCamStream(stream,want);
   }).catch(function(err){
-    cam.opening=false;
-    camFail(camErrorText(err),err);
+    if(want!=="environment"){cam.opening=false;camFail(camErrorText(err),err);return}
+    getCamStream("user").then(function(stream){
+      cam.opening=false;
+      attachCamStream(stream,"user");
+      camNotice("⚠️ تعذّر فتح الكاميرا الخلفية على هذا الجهاز أو المتصفح، ففتحت لك الكاميرا الأمامية بدلاً منها. المعاينة تعمل كما هي، ويمكنك إعادة محاولة التبديل من الزر داخل المعاينة.");
+    }).catch(function(err2){
+      cam.opening=false;
+      camFail(camErrorText(err2),err2);
+    });
   });
 }
+/* Flip between front and rear: stop the current stream's tracks first
+   (many phones cannot run both), then getUserMedia with the new
+   facing. On failure, reopen the previous camera and say so — the
+   preview is never left broken. */
+function switchCamera(){
+  if(cam.opening||cam.switching||!cam.stream)return;
+  var from=cam.facing;
+  var to=from==="environment"?"user":"environment";
+  cam.switching=true;
+  camSetControlsEnabled(false);
+  camNotice(null);
+  camHint.textContent="جارٍ التبديل إلى الكاميرا "+camFacingLabel(to)+"…";
+  stopCamera();
+  getCamStream(to).then(function(stream){
+    cam.switching=false;
+    attachCamStream(stream,to);
+  }).catch(function(){
+    getCamStream(from).then(function(stream){
+      cam.switching=false;
+      attachCamStream(stream,from);
+      camNotice("⚠️ تعذّر فتح الكاميرا "+camFacingLabel(to)+" على هذا الجهاز أو المتصفح، فرجعنا للكاميرا "+camFacingLabel(from)+" والمعاينة تعمل كما كانت. إن كنت تريد الخلفية تحديداً، جرّب «التصوير الموجّه بكاميرا الجوال» وبدّل الكاميرا من داخل تطبيق الكاميرا نفسه.");
+    }).catch(function(err){
+      cam.switching=false;
+      camFail(camErrorText(err),err);
+    });
+  });
+}
+$("camFlipBtn").addEventListener("click",switchCamera);
 $("liveCamBtn").addEventListener("click",function(){openLiveCamera(null)});
 $("camCloseBtn").addEventListener("click",function(){closeCamera(true)});
 $("autoCapBtn").addEventListener("click",function(){
@@ -2011,8 +2193,10 @@ function camTick(){
     }else{
       var b=faces[0].boundingBox,vw=camVideo.videoWidth,vh=camVideo.videoHeight;
       var side=Math.min(vw,vh),ox=(vw-side)/2,oy=(vh-side)/2;
-      /* coordinates inside the square preview; display is mirrored */
-      var cx=1-((b.x+b.width/2)-ox)/side;
+      /* face centre as displayed in the square preview: the front
+         preview is mirrored, the rear preview is not */
+      var rawCx=((b.x+b.width/2)-ox)/side;
+      var cx=cam.facing==="environment"?rawCx:1-rawCx;
       var faceH=b.height/side;
       var eyeY=((b.y+b.height*0.42)-oy)/side;
       if(faceH<0.36)hint="قرّب شوي من الكاميرا";
@@ -2048,7 +2232,8 @@ function capturePhoto(){
   var vw=camVideo.videoWidth,vh=camVideo.videoHeight,side=Math.min(vw,vh);
   var c=document.createElement("canvas");c.width=side;c.height=side;
   var ctx=c.getContext("2d");
-  /* draw the raw frame (not the mirrored preview) => correct orientation */
+  /* draw the raw frame (never the mirrored front preview) => the saved
+     photo is correctly oriented, unmirrored, for both cameras */
   ctx.drawImage(camVideo,(vw-side)/2,(vh-side)/2,side,side,0,0,side,side);
   c.toBlob(function(blob){
     if(!blob){camHint.textContent="تعذّر التقاط الصورة — حاول مرة أخرى";return}
