@@ -731,6 +731,36 @@
     .card{padding-inline:16px}
   }
 
+  /* ---------- guided live preview inside the guide frame ----------
+     The user's face appears live inside the same oval frame; the
+     silhouette model shows only when the live camera is blocked,
+     refused or paused, with an explicit note saying so. */
+  .guide-visual video{position:absolute;inset:0;width:100%;height:100%;
+    object-fit:cover;transform:scaleX(-1);display:none;background:#1d1208}
+  .guide-visual.live{background:#1d1208}
+  .guide-visual.live video{display:block}
+  .guide-visual.rear video{transform:none}
+  .guide-visual.live .sil-head,.guide-visual.live .sil-body{display:none}
+  .guide-visual .oval,.guide-visual .gline,.guide-visual .vline{z-index:2}
+  .guide-visual .camflip{z-index:3}
+  .guide-visual .camhint{z-index:3;font-size:14.5px;padding:9px 14px}
+  .guide-visual.aligned .oval{border-color:#4caf50;border-style:solid}
+  .guide-visual.aligned .camhint{background:rgba(35,105,45,.88)}
+  .guide-visual .gline span{inset-inline-start:6px;max-width:calc(100% - 12px)}
+  /* chin label sits above its line so the bottom hint pill never covers it */
+  .guide-visual .chin span,.camguide .chin span{top:-27px}
+  #guidedCaptureBtn{flex:2 1 150px;min-height:56px;font-size:17px;
+    animation:ctaPulse 1.9s ease-out infinite}
+  #guidedShootBtn{flex:1.3 1 118px;min-height:56px;font-size:14.5px;padding-inline:12px}
+  #guidedShootBtn.btn-ghost{animation:none}
+  #guidedCard .camnotice{margin:0 0 14px}
+  #guidedModelNote .btnrow{justify-content:flex-start;margin-top:12px}
+  @media (max-width:560px){
+    .guide-visual{max-width:min(348px,88vw)}
+    #guidedCaptureBtn{font-size:16px}
+    #guidedShootBtn{font-size:13.5px}
+  }
+
   @media (prefers-reduced-motion: reduce){
     *,*::before,*::after{animation:none!important;transition-duration:.001s!important;
       transition-delay:0s!important}
@@ -782,10 +812,7 @@
         <button class="btn btn-gold" id="guidedBtn" type="button">📸 تصوير موجّه بكاميرا الجوال</button>
         <label class="btn btn-navy" id="pickBtn" for="fileInput" tabindex="0" role="button" data-file-label>📁 اختيار صورة من الجهاز</label>
       </div>
-      <div class="btnrow" id="liveCamRow" style="margin-top:10px">
-        <button class="btn btn-ghost btn-small" id="liveCamBtn" type="button">الكاميرا المباشرة بالإطار (إن سمح المتصفح)</button>
-      </div>
-      <p class="note" id="captureNote" style="margin:14px auto 0;max-width:560px">«التصوير الموجّه» يفتح كاميرا جوالك نفسها بعد إرشاد سريع، ثم يفحص محاذاة صورتك فوراً وتعيد التصوير حتى تضبط — يعمل هنا وفي أي متصفح.</p>
+      <p class="note" id="captureNote" style="margin:14px auto 0;max-width:560px">«التصوير الموجّه» يعرض وجهك حيًا داخل الإطار البيضاوي هنا إن سمح المتصفح، أو يفتح كاميرا جوالك نفسها إن حُجبت الكاميرا المباشرة، ثم يفحص محاذاة صورتك فوراً وتعيد التصوير حتى تضبط.</p>
     </div>
     <input type="file" id="fileInput" accept="image/*" class="file-input" tabindex="-1" aria-hidden="true">
     <input type="file" id="guidedInput" accept="image/*" capture="user" class="file-input" tabindex="-1" aria-hidden="true">
@@ -796,16 +823,27 @@
   <!-- guided system-camera capture -->
   <section class="card hidden" id="guidedCard">
     <h2>📸 التصوير الموجّه بكاميرا الجوال</h2>
-    <p class="sub">جهّز نفسك كما في النموذج: وجهك داخل الإطار البيضاوي وعيناك على الخط الأخضر، ثم اضغط الزر الذهبي — يفتح كاميرا جوالك نفسها، وفور عودة الصورة أفحص محاذاتها.</p>
+    <p class="sub">وجهك سيظهر <b>حيًا داخل الإطار البيضاوي</b> في الأسفل: ضع وجهك داخله وعينيك على الخط الأخضر وذقنك قرب خط الذقن، ثم اضغط «📸 التقط الصورة». إن حُجبت الكاميرا المباشرة أو رفضت الإذن، سيظهر نموذج إرشادي وزر ذهبي يفتح كاميرا جوالك نفسها.</p>
     <div class="active-banner hidden" id="guidedTargetLabel"></div>
-    <div class="guide-visual" aria-hidden="true">
-      <div class="sil-body"></div><div class="sil-head"></div>
-      <div class="vline"></div><div class="oval"></div>
-      <div class="gline top"><span>أعلى الرأس</span></div>
-      <div class="gline eye"><span>مستوى العينين</span></div>
-      <div class="gline chin"><span>الذقن</span></div>
+    <div class="camnotice hidden" id="guidedModelNote" role="status" aria-live="polite"><span id="guidedModelNoteText"></span><div class="btnrow hidden" id="guidedLiveRetryRow"><button class="btn btn-navy btn-small" id="guidedLiveRetryBtn" type="button">▶️ تشغيل المعاينة الحية هنا</button></div></div>
+    <div class="guide-visual" id="guidedStage">
+      <video id="guidedVideo" playsinline webkit-playsinline muted autoplay></video>
+      <div class="sil-body" aria-hidden="true"></div><div class="sil-head" aria-hidden="true"></div>
+      <div class="vline" aria-hidden="true"></div><div class="oval" aria-hidden="true"></div>
+      <div class="gline top" aria-hidden="true"><span>أعلى الرأس</span></div>
+      <div class="gline eye" aria-hidden="true"><span>مستوى العينين</span></div>
+      <div class="gline chin" aria-hidden="true"><span>الذقن</span></div>
+      <button class="camflip hidden" id="guidedFlipBtn" type="button" disabled aria-label="تبديل للكاميرا الخلفية">🔄 تبديل للكاميرا الخلفية</button>
+      <div class="camhint" id="guidedHint">جارٍ تجهيز المعاينة…</div>
+    </div>
+    <div class="camchips hidden" id="guidedChips" aria-live="polite">
+      <span class="camchip" id="chipGCam">الكاميرا: الأمامية</span>
+      <span class="camchip" id="chipGAlign">المحاذاة: —</span>
+      <span class="camchip" id="chipGBg">الخلفية: —</span>
+      <span class="camchip" id="chipGLight">الإضاءة: —</span>
     </div>
     <div class="btnrow sticky-actions">
+      <button class="btn btn-gold hidden" id="guidedCaptureBtn" type="button" disabled>📸 التقط الصورة</button>
       <label class="btn btn-gold js-guided-picker" id="guidedShootBtn" for="guidedInput" tabindex="0" role="button" data-file-label>📸 افتح كاميرا الجوال الآن</label>
       <button class="btn btn-ghost" id="guidedCancelBtn" type="button">إلغاء</button>
     </div>
@@ -839,6 +877,7 @@
     <div class="verdict checking" id="reviewVerdict" aria-live="polite">جارٍ فحص حجم الرأس ومستوى العينين والتوسيط والخلفية والإضاءة والحدة…</div>
     <ul class="checks" id="reviewChecks"></ul>
     <div class="btnrow sticky-actions">
+      <button class="btn btn-gold hidden" id="reviewRetakeLiveBtn" type="button">🔁 إعادة تصوير بالمعاينة الحية</button>
       <label class="btn btn-gold js-guided-picker" id="reviewRetakeBtn" for="guidedInput" tabindex="0" role="button" data-file-label aria-disabled="false">🔁 إعادة تصوير</label>
       <button class="btn btn-ghost" id="reviewUseBtn" type="button">استخدامها رغم ذلك</button>
       <button class="btn btn-ghost" id="reviewCancelBtn" type="button">إلغاء</button>
@@ -1045,10 +1084,7 @@ function liveCameraIsBlocked(){
 }
 var liveCameraBlocked=liveCameraIsBlocked();
 if(liveCameraBlocked){
-  $("liveCamRow").classList.add("hidden");
   $("cameraCard").classList.add("hidden");
-}else{
-  $("captureNote").textContent+=" الكاميرا المباشرة داخل الصفحة خيار ثانوي بإطار توجيهي حي.";
 }
 
 
@@ -1835,7 +1871,7 @@ $("printSheetBtn").addEventListener("click",function(){
    instead of getUserMedia, which the host frame blocks. After each shot an
    instant alignment check runs locally; the user retakes until it passes,
    or uses the photo anyway into the full check + safe crop. */
-var guided={target:null,attempt:0,file:null,url:null,token:0};
+var guided={target:null,attempt:0,file:null,url:null,token:0,liveDenied:false};
 var guidedInput=$("guidedInput");
 /* In family mode the whole loop (guide -> shot -> verdict -> retake) lives
    inside that person's own card; in single mode it sits after the upload
@@ -1849,11 +1885,16 @@ function placeGuidedCards(){
     else{el.classList.remove("in-family");
       $("cameraCard").parentNode.insertBefore(el,$("cameraCard"))}
   });
+  /* moving the card in the DOM can pause the live preview: resume it */
+  if(typeof gcam!=="undefined"&&gcam.stream&&guidedVideo){
+    var pp=null;try{pp=guidedVideo.play()}catch(e){pp=null}
+    if(pp&&pp.catch)pp.catch(function(){});
+  }
 }
 
-function openGuided(targetId){
+function openGuided(targetId,keepAttempt){
   guided.target=targetId||null;
-  guided.attempt=0;
+  if(!keepAttempt)guided.attempt=0;
   var person=targetId?findPerson(targetId):null;
   var lbl=$("guidedTargetLabel");
   if(person){lbl.textContent="📸 التصوير الموجّه الآن لـ: "+personLabel(person)+
@@ -1865,6 +1906,9 @@ function openGuided(targetId){
   hideGuidedHelp();
   $("reviewCard").classList.add("hidden");
   $("guidedCard").classList.remove("hidden");
+  /* live preview inside the frame, requested synchronously in the tap;
+     blocked/refused environments fall back to the model + system camera */
+  startGuidedLive();
   animateIn($("guidedCard"));
   $("guidedCard").scrollIntoView({behavior:"smooth",block:"start"});
   /* warm up the face detector while the user reads the guide / shoots */
@@ -1912,6 +1956,10 @@ window.addEventListener("focus",function(){
 document.querySelectorAll(".js-guided-picker").forEach(function(lbl){
   lbl.addEventListener("click",function(ev){
     if(lbl.getAttribute("aria-disabled")==="true"){ev.preventDefault();return}
+    /* system camera takes over: stop the live stream first so the
+       phone camera is free; returning without a shot shows the paused
+       model with a resume button instead of a confusing empty frame */
+    stopGuidedLive(true);
     armGuidedPicker();
   });
 });
@@ -1919,11 +1967,13 @@ function setRetakeEnabled(on){
   var r=$("reviewRetakeBtn");
   r.classList.toggle("is-disabled",!on);
   r.setAttribute("aria-disabled",on?"false":"true");
+  $("reviewRetakeLiveBtn").disabled=!on;
 }
 $("guidedBtn").addEventListener("click",function(){openGuided(null)});
 $("guidedCancelBtn").addEventListener("click",function(){cancelGuided()});
 $("reviewCancelBtn").addEventListener("click",function(){cancelGuided()});
 function cancelGuided(){
+  stopGuidedLive();
   hideGuidedHelp();
   guided.token++;
   if(guided.url){URL.revokeObjectURL(guided.url);guided.url=null}
@@ -1948,8 +1998,262 @@ function onGuidedFile(input){
 }
 guidedInput.addEventListener("change",function(){onGuidedFile(guidedInput)});
 $("guidedPickInput").addEventListener("change",function(){onGuidedFile($("guidedPickInput"))});
+
+/* ---------- guided live preview inside the frame ----------
+   Opening the guided card requests the camera and shows the user's
+   face live inside the same oval frame (top-level environments such
+   as GitHub Pages). The front preview is mirrored like a mirror, the
+   rear preview is true-view, and the captured photo is always drawn
+   from the raw frame, so it is saved in the correct orientation.
+   When the live camera is blocked (embedded frame / policy) or the
+   permission is refused, the silhouette model shows instead with an
+   explicit note that it is only a model, and the gold system-camera
+   button becomes the primary path — never a confusing empty frame.
+   The stream stops on capture, cancel, system-camera handover,
+   review, page hide and tab hide. */
+var gcam={stream:null,timer:null,detector:null,busy:false,opening:false,
+  switching:false,facing:"user",state:"off",wasLive:false,gen:0};
+var guidedVideo=$("guidedVideo"),guidedStage=$("guidedStage"),guidedHint=$("guidedHint");
+function guidedLiveAvailable(){return !liveCameraIsBlocked()}
+function showGuidedNote(text,retry){
+  $("guidedModelNoteText").textContent=text;
+  $("guidedLiveRetryRow").classList.toggle("hidden",!retry);
+  $("guidedModelNote").classList.remove("hidden");
+}
+function hideGuidedNote(){$("guidedModelNote").classList.add("hidden")}
+function renderGuidedLiveUI(){
+  var live=gcam.state==="live",opening=gcam.state==="opening";
+  guidedStage.classList.toggle("live",live);
+  guidedStage.classList.toggle("rear",gcam.facing==="environment");
+  if(!live)guidedStage.classList.remove("aligned");
+  var cap=$("guidedCaptureBtn");
+  cap.classList.toggle("hidden",!(live||opening));
+  cap.disabled=!live;
+  var flip=$("guidedFlipBtn"),rear=gcam.facing==="environment";
+  flip.classList.toggle("hidden",!live);
+  flip.disabled=!live||gcam.switching;
+  flip.textContent="🔄 تبديل للكاميرا "+camFacingLabel(rear?"user":"environment");
+  flip.setAttribute("aria-label","تبديل للكاميرا "+camFacingLabel(rear?"user":"environment"));
+  $("guidedChips").classList.toggle("hidden",!(live||opening));
+  setChip("chipGCam","الكاميرا: "+camFacingLabel(gcam.facing),"");
+  /* system camera: clear secondary while live, gold primary on fallback */
+  var shoot=$("guidedShootBtn");
+  shoot.className="btn js-guided-picker "+((live||opening)?"btn-ghost":"btn-gold");
+  shoot.textContent=(live||opening)?"📱 أو افتح كاميرا الجوال الآن":"📸 افتح كاميرا الجوال الآن";
+}
+function guidedFallback(kind,err){
+  gcam.state="fallback";gcam.opening=false;gcam.switching=false;
+  if(kind==="blocked"){
+    showGuidedNote("👤 هذا نموذج إرشادي فقط — وجهك لن يظهر هنا لأن الكاميرا المباشرة محجوبة في بيئة العرض الحالية. اضغط الزر الذهبي «افتح كاميرا الجوال الآن» في الأسفل لفتح كاميرا جوالك نفسها، وفور عودة الصورة أفحص محاذاتها.",false);
+    guidedHint.textContent="نموذج إرشادي فقط — اضغط الزر الذهبي لفتح كاميرا الجوال";
+  }else{
+    guided.liveDenied=true;
+    var name=err&&err.name?" ("+err.name+")":"";
+    showGuidedNote("👤 هذا نموذج إرشادي فقط — تعذّر تشغيل المعاينة الحية هنا"+name+". اضغط الزر الذهبي «افتح كاميرا الجوال الآن» لفتح كاميرا جوالك نفسها، أو اسمح بالكاميرا من إعدادات الموقع ثم أعد محاولة المعاينة الحية.",true);
+    guidedHint.textContent="المعاينة الحية غير متاحة — الزر الذهبي يفتح كاميرا الجوال";
+  }
+  renderGuidedLiveUI();
+}
+function stopGuidedLive(paused){
+  var wasActive=gcam.state==="live"||gcam.state==="opening";
+  gcam.gen++;
+  if(gcam.timer){clearInterval(gcam.timer);gcam.timer=null}
+  if(gcam.stream){gcam.stream.getTracks().forEach(function(t){t.stop()});gcam.stream=null}
+  if(guidedVideo)guidedVideo.srcObject=null;
+  gcam.opening=false;gcam.switching=false;
+  if(paused&&wasActive){
+    gcam.state="paused";
+    showGuidedNote("⏸️ المعاينة الحية متوقفة مؤقتًا، وهذا نموذج إرشادي فقط — وجهك لن يظهر هنا حتى تشغّلها. اضغط «تشغيل المعاينة الحية هنا» لترى وجهك داخل الإطار، أو الزر الذهبي لفتح كاميرا جوالك نفسها.",true);
+    guidedHint.textContent="المعاينة متوقفة — شغّلها أو افتح كاميرا الجوال";
+  }else if(!paused){
+    gcam.state="off";
+  }
+  if(guidedStage)renderGuidedLiveUI();
+}
+function attachGuidedStream(stream,facing){
+  gcam.stream=stream;gcam.facing=facing;gcam.state="live";gcam.wasLive=true;
+  guided.liveDenied=false;
+  if(typeof cam!=="undefined")cam.facing=facing;
+  guidedVideo.srcObject=stream;
+  var pp=null;try{pp=guidedVideo.play()}catch(e){pp=null}
+  if(pp&&pp.catch)pp.catch(function(){/* preview starts on metadata */});
+  guidedHint.textContent="ضع وجهك داخل الإطار البيضاوي وعينيك على الخط الأخضر";
+  if("FaceDetector" in window&&!gcam.detector){
+    try{gcam.detector=new window.FaceDetector({maxDetectedFaces:1,fastMode:true})}catch(e){gcam.detector=null}
+  }
+  if(!gcam.detector)
+    guidedHint.textContent="كشف الوجه غير متاح في متصفحك — اضبط وجهك يدوياً داخل الإطار ثم اضغط «التقط الصورة»";
+  renderGuidedLiveUI();
+  if(gcam.timer)clearInterval(gcam.timer);
+  gcam.timer=setInterval(guidedTick,450);
+}
+function startGuidedLive(){
+  if(!guidedLiveAvailable()){guidedFallback("blocked");return}
+  if(gcam.opening||gcam.stream){renderGuidedLiveUI();return}
+  hideGuidedNote();
+  if(typeof cam!=="undefined"&&cam.facing)gcam.facing=cam.facing;
+  var want=gcam.facing,gen=++gcam.gen;
+  gcam.state="opening";gcam.opening=true;
+  guidedHint.textContent="جارٍ فتح الكاميرا "+camFacingLabel(want)+"… اسمح بالوصول إن طلب المتصفح إذناً، وسيظهر وجهك داخل الإطار.";
+  setChip("chipGAlign","المحاذاة: —","");
+  setChip("chipGBg","الخلفية: —","");
+  setChip("chipGLight","الإضاءة: —","");
+  renderGuidedLiveUI();
+  getCamStream(want).then(function(stream){
+    if(gen!==gcam.gen){stream.getTracks().forEach(function(t){t.stop()});return}
+    gcam.opening=false;attachGuidedStream(stream,want);
+  }).catch(function(err){
+    if(gen!==gcam.gen)return;
+    if(want!=="environment"){guidedFallback("error",err);return}
+    /* rear camera unavailable: fall back to the front one, said plainly */
+    getCamStream("user").then(function(stream){
+      if(gen!==gcam.gen){stream.getTracks().forEach(function(t){t.stop()});return}
+      gcam.opening=false;attachGuidedStream(stream,"user");
+      showGuidedNote("⚠️ تعذّر فتح الكاميرا الخلفية على هذا الجهاز أو المتصفح، ففتحت لك الكاميرا الأمامية بدلاً منها. المعاينة الحية تعمل كما هي، ويمكنك إعادة محاولة التبديل من الزر داخل الإطار.",false);
+    }).catch(function(err2){
+      if(gen!==gcam.gen)return;
+      guidedFallback("error",err2);
+    });
+  });
+}
+function switchGuidedCamera(){
+  if(gcam.opening||gcam.switching||!gcam.stream)return;
+  var from=gcam.facing,to=from==="environment"?"user":"environment";
+  var gen=++gcam.gen;
+  gcam.switching=true;hideGuidedNote();
+  guidedHint.textContent="جارٍ التبديل إلى الكاميرا "+camFacingLabel(to)+"…";
+  if(gcam.timer){clearInterval(gcam.timer);gcam.timer=null}
+  if(gcam.stream){gcam.stream.getTracks().forEach(function(t){t.stop()});gcam.stream=null}
+  guidedVideo.srcObject=null;
+  renderGuidedLiveUI();
+  getCamStream(to).then(function(stream){
+    if(gen!==gcam.gen){stream.getTracks().forEach(function(t){t.stop()});return}
+    gcam.switching=false;attachGuidedStream(stream,to);
+  }).catch(function(){
+    if(gen!==gcam.gen)return;
+    getCamStream(from).then(function(stream){
+      if(gen!==gcam.gen){stream.getTracks().forEach(function(t){t.stop()});return}
+      gcam.switching=false;attachGuidedStream(stream,from);
+      showGuidedNote("⚠️ تعذّر فتح الكاميرا "+camFacingLabel(to)+" على هذا الجهاز أو المتصفح، فرجعنا للكاميرا "+camFacingLabel(from)+" والمعاينة تعمل كما كانت. إن كنت تريد الخلفية تحديداً، جرّب زر «افتح كاميرا الجوال الآن» وبدّل الكاميرا من داخل تطبيق الكاميرا نفسه.",false);
+    }).catch(function(err){
+      if(gen!==gcam.gen)return;
+      guidedFallback("error",err);
+    });
+  });
+}
+function guidedSample(){
+  if(!guidedVideo.videoWidth)return null;
+  var s=96,c=document.createElement("canvas");c.width=s;c.height=s;
+  var ctx=c.getContext("2d",{willReadFrequently:true});
+  var side=Math.min(guidedVideo.videoWidth,guidedVideo.videoHeight);
+  ctx.drawImage(guidedVideo,(guidedVideo.videoWidth-side)/2,(guidedVideo.videoHeight-side)/2,side,side,0,0,s,s);
+  var d=ctx.getImageData(0,0,s,s).data,white=0,edge=0,sum=0,n=s*s;
+  for(var y=0;y<s;y++)for(var x=0;x<s;x++){
+    var i=(y*s+x)*4,r=d[i],g=d[i+1],b=d[i+2];
+    sum+=0.299*r+0.587*g+0.114*b;
+    if(x<s*0.08||x>s*0.92||y<s*0.08){
+      edge++;var mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+      if(mn>225&&(mx-mn)<22)white++;
+    }
+  }
+  return{whitePct:edge?white/edge*100:0,brightness:sum/n};
+}
+function guidedTick(){
+  if(!gcam.stream||gcam.busy||!guidedVideo.videoWidth)return;
+  var sample=guidedSample();
+  var bgOk=sample&&sample.whitePct>=55;
+  var lightOk=sample&&sample.brightness>=80&&sample.brightness<=225;
+  if(sample){
+    setChip("chipGBg","الخلفية: "+(bgOk?"بيضاء كفاية ✓":"ليست بيضاء كفاية"),bgOk?"ok":"warn");
+    setChip("chipGLight","الإضاءة: "+(sample.brightness<80?"ضعيفة":sample.brightness>225?"قوية جداً":"مناسبة ✓"),lightOk?"ok":"warn");
+  }
+  if(!gcam.detector){setChip("chipGAlign","المحاذاة: ضبط يدوي بالإطار","");return}
+  gcam.busy=true;
+  gcam.detector.detect(guidedVideo).then(function(faces){
+    gcam.busy=false;
+    if(!gcam.stream)return;
+    var hint=null,aligned=false;
+    if(!faces||!faces.length){
+      hint="لا أرى وجهك — قرّب وجهك داخل الإطار البيضاوي";
+      setChip("chipGAlign","المحاذاة: لا وجه ظاهر","warn");
+    }else{
+      var b=faces[0].boundingBox,vw=guidedVideo.videoWidth,vh=guidedVideo.videoHeight;
+      var side=Math.min(vw,vh),ox=(vw-side)/2,oy=(vh-side)/2;
+      /* face centre as displayed: front preview mirrored, rear true-view */
+      var rawCx=((b.x+b.width/2)-ox)/side;
+      var cx=gcam.facing==="environment"?rawCx:1-rawCx;
+      var faceH=b.height/side;
+      var eyeY=((b.y+b.height*0.42)-oy)/side;
+      if(faceH<0.36)hint="قرّب شوي من الكاميرا";
+      else if(faceH>0.60)hint="ابعد شوي عن الكاميرا";
+      else if(cx<0.42)hint="حرّك وجهك يمين شوي";
+      else if(cx>0.58)hint="حرّك وجهك يسار شوي";
+      else if(eyeY<0.31)hint="أنزل وجهك شوي حتى تصل عيناك للخط الأخضر";
+      else if(eyeY>0.45)hint="ارفع وجهك شوي حتى تصل عيناك للخط الأخضر";
+      else if(!bgOk)hint="الخلفية مو بيضاء كفاية — قف أمام حائط أبيض صافي";
+      else if(sample&&sample.brightness<80)hint="الإضاءة ضعيفة — واجه نافذة أو مصدر نور متساوٍ";
+      else if(sample&&sample.brightness>225)hint="الإضاءة قوية جداً — خفّف النور المباشر على وجهك";
+      else{aligned=true;hint="ممتاز ✓ المحاذاة مضبوطة — التقط الآن"}
+      setChip("chipGAlign","المحاذاة: "+(aligned?"مضبوطة ✓":"تحتاج ضبطاً"),aligned?"ok":"warn");
+    }
+    guidedStage.classList.toggle("aligned",aligned);
+    guidedHint.textContent=hint;
+  }).catch(function(){gcam.busy=false});
+}
+function captureGuidedLive(){
+  if(!gcam.stream||!guidedVideo.videoWidth){
+    guidedHint.textContent="الكاميرا غير جاهزة بعد — انتظر ظهور وجهك داخل الإطار ثم التقط";return;
+  }
+  var vw=guidedVideo.videoWidth,vh=guidedVideo.videoHeight,side=Math.min(vw,vh);
+  var c=document.createElement("canvas");c.width=side;c.height=side;
+  var ctx=c.getContext("2d");
+  /* draw the raw frame (never the mirrored front preview) => the saved
+     photo is correctly oriented, unmirrored, for both cameras */
+  ctx.drawImage(guidedVideo,(vw-side)/2,(vh-side)/2,side,side,0,0,side,side);
+  c.toBlob(function(blob){
+    if(!blob){guidedHint.textContent="تعذّر التقاط الصورة — حاول مرة أخرى";return}
+    var file;
+    try{file=new File([blob],"DV-camera.jpg",{type:"image/jpeg"})}
+    catch(e){file=blob;file.type="image/jpeg"}
+    stopGuidedLive();
+    reviewGuided(file);
+  },"image/jpeg",0.95);
+}
+/* review retake: live preview first when it can open, system camera
+   as the clear secondary; system camera alone when live is blocked */
+function styleReviewRetake(excellent){
+  var liveAvail=guidedLiveAvailable()&&!guided.liveDenied;
+  var liveBtn=$("reviewRetakeLiveBtn"),label=$("reviewRetakeBtn");
+  liveBtn.classList.toggle("hidden",!liveAvail);
+  liveBtn.className="btn "+(excellent?"btn-ghost":"btn-gold")+(liveAvail?"":" hidden");
+  label.textContent=liveAvail?"📱 إعادة بكاميرا الجوال":"🔁 إعادة تصوير";
+  label.className="btn "+((!liveAvail&&!excellent)?"btn-gold":"btn-ghost");
+}
+$("guidedCaptureBtn").addEventListener("click",captureGuidedLive);
+$("guidedFlipBtn").addEventListener("click",switchGuidedCamera);
+$("guidedLiveRetryBtn").addEventListener("click",function(){startGuidedLive()});
+$("reviewRetakeLiveBtn").addEventListener("click",function(){openGuided(guided.target,true)});
+window.addEventListener("pagehide",function(){stopGuidedLive()});
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden){if(gcam.stream||gcam.opening)stopGuidedLive(true)}
+  else maybeResumeGuidedLive();
+});
+window.addEventListener("focus",function(){maybeResumeGuidedLive()});
+/* returning from the system camera without a shot (or back to the tab)
+   restarts the preview the user already allowed, so the frame never
+   sits empty; the delay lets a just-taken photo reach the review card
+   first, which stops the stream and cancels the resume */
+function maybeResumeGuidedLive(){
+  if(gcam.state!=="paused"||!gcam.wasLive)return;
+  if($("guidedCard").classList.contains("hidden")||document.hidden)return;
+  setTimeout(function(){
+    if(gcam.state==="paused"&&!$("guidedCard").classList.contains("hidden")&&!document.hidden)
+      startGuidedLive();
+  },600);
+}
 $("reviewUseBtn").addEventListener("click",function(){
   if(!guided.file)return;
+  stopGuidedLive();
   var file=guided.file,target=guided.target;
   guided.file=null;guided.target=null;
   placeGuidedCards();
@@ -2121,6 +2425,7 @@ function guidedVerdict(W,H,a,faces){
 
 function reviewGuided(file){
   if(!/^image\//.test(file.type)){alert2("اختر ملف صورة من فضلك (JPEG أو PNG).");return}
+  stopGuidedLive();
   guided.attempt++;
   guided.file=file;
   var token=++guided.token;
@@ -2141,8 +2446,7 @@ function reviewGuided(file){
   $("reviewUseBtn").disabled=false;
   $("reviewUseBtn").textContent="استخدامها رغم ذلك";
   $("reviewUseBtn").className="btn btn-ghost";
-  $("reviewRetakeBtn").textContent="🔁 إعادة تصوير";
-  $("reviewRetakeBtn").className="btn btn-gold";
+  styleReviewRetake(false);
   placeGuidedCards();
   $("guidedCard").classList.add("hidden");
   $("reviewCard").classList.remove("hidden");
@@ -2175,7 +2479,7 @@ function reviewGuided(file){
         verdict.textContent="✅ ممتازة، أكمل — المحاذاة والخلفية والإضاءة والحدة كلها مضبوطة. اضغط «ممتازة، أكمل» لتدخل الفحص الكامل والقص الآمن.";
         use.textContent="✅ ممتازة، أكمل";
         use.className="btn btn-gold";
-        retake.className="btn btn-ghost";
+        styleReviewRetake(true);
         verdict.classList.add("pop");celebrate(verdict);
       }else{
         var issues=res.items.filter(function(i){return i[0]!=="ok"}).length;
@@ -2183,8 +2487,7 @@ function reviewGuided(file){
         verdict.innerHTML="<b>تحتاج إعادة تصوير</b> — "+issues+
           (issues===1?" ملاحظة واحدة":" ملاحظات")+
           " في الأسفل، عدّلها ثم اضغط «إعادة تصوير» وستفتح الكاميرا مباشرة. أو استخدمها رغم ذلك إن أردت.";
-        retake.textContent="🔁 إعادة تصوير";
-        retake.className="btn btn-gold";
+        styleReviewRetake(false);
         verdict.classList.add("pop");
         use.textContent="استخدامها رغم ذلك";
         use.className="btn btn-ghost";
@@ -2430,7 +2733,7 @@ function switchCamera(){
   });
 }
 $("camFlipBtn").addEventListener("click",switchCamera);
-$("liveCamBtn").addEventListener("click",function(){openLiveCamera(null)});
+/* the guided card is the live-preview path now; no duplicate entry */
 $("camCloseBtn").addEventListener("click",function(){closeCamera(true)});
 $("autoCapBtn").addEventListener("click",function(){
   cam.auto=!cam.auto;cam.stable=0;
@@ -2681,6 +2984,7 @@ function addPerson(){
 }
 function deletePerson(id){
   var p=findPerson(id);if(!p)return;
+  if(guided.target===id)stopGuidedLive();
   if(p.url&&p.url!==state.url)URL.revokeObjectURL(p.url);
   if(p.exportURL&&p.exportURL!==state.exportURL)URL.revokeObjectURL(p.exportURL);
   family=family.filter(function(o){return o.id!==id});
@@ -2719,10 +3023,9 @@ function renderFamily(){
     var meta=p.img?'<div class="fam-meta">'+p.W+"×"+p.H+' بكسل'+
         (p.exportBlob?' • النسخة الجاهزة <span class="ltr">600×600</span> • '+p.exportKB+' KB':'')+
         '<br>قائمة التأكيد: '+done+'/7 • الملف: <span class="ltr">'+esc(personFileName(p))+'</span></div>':"";
-    /* Live camera offered only when it can actually open (top level,
-       camera allowed); otherwise guided capture is the only path. */
-    var liveBtn=liveCameraBlocked?""
-      :'<button class="fam-btn" data-act="livecam" style="font-size:12.5px">الكاميرا المباشرة بالإطار (إن سمح المتصفح)</button>';
+    /* guided capture now carries the live preview inside the frame,
+       so family cards need no separate live-camera entry */
+    var liveBtn="";
     var photoBtns=p.img
       ?'<button class="fam-btn primary" data-act="open">🔍 فتح الفحص والقص</button>'+
        '<button class="fam-btn" data-act="download"'+(p.exportBlob?"":" disabled")+'>⬇️ تنزيل صورته</button>'+
