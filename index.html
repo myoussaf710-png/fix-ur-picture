@@ -282,10 +282,19 @@
     transform:scaleX(-1);display:block}
   /* mirror preview for the front camera only; rear preview is true-view */
   .camstage.rear video{transform:none}
-  .camflip{position:absolute;top:12px;inset-inline-start:12px;z-index:3;
-    border:1px solid rgba(255,255,255,.55);border-radius:999px;padding:10px 17px;
+  /* flip + hint live OUTSIDE the preview frame (toolbar above it,
+     hint bar below it) so they never cover the guide labels
+     (أعلى الرأس / مستوى العينين / الذقن) or the oval */
+  .camtoolbar{display:flex;flex-wrap:wrap;gap:8px;width:100%;margin:0 auto 10px}
+  .camtoolbar-guided{max-width:440px}
+  .camtoolbar-live{max-width:560px}
+  .camtoolbar:has(.camflip.hidden){display:none}
+  .camflip{position:relative;overflow:hidden;max-width:100%;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    border:1px solid rgba(61,35,20,.25);border-radius:999px;padding:10px 17px;
     min-height:46px;font-weight:800;font-size:14.5px;color:#fff;cursor:pointer;
-    background:rgba(61,35,20,.82);box-shadow:0 10px 26px rgba(29,18,8,.4);
+    white-space:normal;text-align:center;overflow-wrap:break-word;
+    background:rgba(61,35,20,.9);box-shadow:var(--shadow-soft);
     transition:transform .18s var(--spring),opacity .2s var(--ease)}
   .camflip:hover{transform:translateY(-1.5px)}
   .camflip:active{transform:scale(.96)}
@@ -306,10 +315,15 @@
   .camguide .eye{top:38%;border-color:#66bb6a}
   .camguide .top{top:9%}.camguide .chin{top:75%}
   .camguide .vline{position:absolute;top:4%;bottom:4%;left:50%;border-left:2px dashed rgba(255,255,255,.45)}
-  .camhint{position:absolute;inset-inline:14px;bottom:14px;text-align:center;color:#fff;
-    font-weight:800;font-size:16.5px;line-height:1.65;border-radius:999px;padding:11px 16px;
-    background:rgba(61,35,20,.78);border:1px solid rgba(255,255,255,.4)}
-  .camstage.aligned .camhint{background:rgba(35,105,45,.85)}
+  .camhint{width:100%;margin:12px auto 0;text-align:center;color:#fff;
+    font-weight:800;font-size:15.5px;line-height:1.75;border-radius:24px;padding:11px 16px;
+    overflow-wrap:break-word;
+    background:rgba(61,35,20,.9);border:1px solid rgba(61,35,20,.25);
+    box-shadow:var(--shadow-soft)}
+  #guidedHint{max-width:440px}
+  #camHint{max-width:560px}
+  #guidedCard:has(.guide-visual.aligned) #guidedHint,
+  #cameraCard:has(.camstage.aligned) #camHint{background:rgba(35,105,45,.94)}
   .camchips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:14px}
   .camchip{border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;
     background:var(--card-soft);border:1px solid var(--line);color:var(--muted)}
@@ -731,12 +745,9 @@
   .guide-visual.rear video{transform:none}
   .guide-visual.live .sil-head,.guide-visual.live .sil-body{display:none}
   .guide-visual .oval,.guide-visual .gline,.guide-visual .vline{z-index:2}
-  .guide-visual .camflip{z-index:3}
-  .guide-visual .camhint{z-index:3;font-size:14.5px;padding:9px 14px}
   .guide-visual.aligned .oval{border-color:#4caf50;border-style:solid}
-  .guide-visual.aligned .camhint{background:rgba(35,105,45,.88)}
   .guide-visual .gline span{inset-inline-start:6px;max-width:calc(100% - 12px)}
-  /* chin label sits above its line so the bottom hint pill never covers it */
+  /* chin label sits above its line, fully inside the frame */
   .guide-visual .chin span,.camguide .chin span{top:-27px}
   #guidedCaptureBtn{flex:2 1 150px;min-height:56px;font-size:17px;
     animation:ctaPulse 1.9s ease-out infinite}
@@ -745,7 +756,7 @@
   #guidedCard .camnotice{margin:0 0 14px}
   #guidedModelNote .btnrow{justify-content:flex-start;margin-top:12px}
   @media (max-width:560px){
-    .guide-visual{max-width:min(348px,88vw)}
+    .guide-visual,.camtoolbar-guided,#guidedHint{max-width:min(348px,88vw)}
     #guidedCaptureBtn{font-size:16px}
     #guidedShootBtn{font-size:13.5px}
   }
@@ -815,6 +826,9 @@
     <p class="sub">وجهك سيظهر <b>حيًا داخل الإطار البيضاوي</b> في الأسفل: ضع وجهك داخله وعينيك على الخط الأخضر وذقنك قرب خط الذقن، ثم اضغط «📸 التقط الصورة». إن حُجبت الكاميرا المباشرة أو رفضت الإذن، سيظهر نموذج إرشادي وزر ذهبي يفتح كاميرا جوالك نفسها.</p>
     <div class="active-banner hidden" id="guidedTargetLabel"></div>
     <div class="camnotice hidden" id="guidedModelNote" role="status" aria-live="polite"><span id="guidedModelNoteText"></span><div class="btnrow hidden" id="guidedLiveRetryRow"><button class="btn btn-navy btn-small" id="guidedLiveRetryBtn" type="button">▶️ تشغيل المعاينة الحية هنا</button></div></div>
+    <div class="camtoolbar camtoolbar-guided">
+      <button class="camflip hidden" id="guidedFlipBtn" type="button" disabled aria-label="تبديل للكاميرا الخلفية">🔄 تبديل للكاميرا الخلفية</button>
+    </div>
     <div class="guide-visual" id="guidedStage">
       <video id="guidedVideo" playsinline webkit-playsinline muted autoplay></video>
       <div class="sil-body" aria-hidden="true"></div><div class="sil-head" aria-hidden="true"></div>
@@ -822,9 +836,8 @@
       <div class="gline top" aria-hidden="true"><span>أعلى الرأس</span></div>
       <div class="gline eye" aria-hidden="true"><span>مستوى العينين</span></div>
       <div class="gline chin" aria-hidden="true"><span>الذقن</span></div>
-      <button class="camflip hidden" id="guidedFlipBtn" type="button" disabled aria-label="تبديل للكاميرا الخلفية">🔄 تبديل للكاميرا الخلفية</button>
-      <div class="camhint" id="guidedHint">جارٍ تجهيز المعاينة…</div>
     </div>
+    <div class="camhint" id="guidedHint" aria-live="polite">جارٍ تجهيز المعاينة…</div>
     <div class="camchips hidden" id="guidedChips" aria-live="polite">
       <span class="camchip" id="chipGCam">الكاميرا: الأمامية</span>
       <span class="camchip" id="chipGAlign">المحاذاة: —</span>
@@ -883,12 +896,14 @@
   <!-- live guided camera -->
   <section class="card hidden" id="cameraCard">
     <h2>📸 التصوير المباشر بالإطار التوجيهي</h2>
-    <p class="sub">قف أمام حائط أبيض صافي بإضاءة متساوية، وضع وجهك داخل الإطار البيضاوي بحيث تكون عيناك على الخط الأخضر وذقنك قرب خط الذقن. معاينة الكاميرا الأمامية معكوسة كمرآة لتسهيل الضبط، ومعاينة الخلفية غير معكوسة، والصورة الملتقطة تُحفظ بالاتجاه الصحيح في الحالتين. زر «تبديل للكاميرا الخلفية» داخل المعاينة يبدّل بين الأمامية والخلفية — الخلفية أوضح عادةً إن صوّرك شخص آخر. كل شيء داخل متصفحك — لا يُرفع أي بث أو صورة لأي خادم. إن رفضت إذن الكاميرا، يمكنك السماح من إعدادات الموقع في المتصفح، أو استخدام «التصوير الموجّه بكاميرا الجوال» فهو يعمل دائماً.</p>
+    <p class="sub">قف أمام حائط أبيض صافي بإضاءة متساوية، وضع وجهك داخل الإطار البيضاوي بحيث تكون عيناك على الخط الأخضر وذقنك قرب خط الذقن. معاينة الكاميرا الأمامية معكوسة كمرآة لتسهيل الضبط، ومعاينة الخلفية غير معكوسة، والصورة الملتقطة تُحفظ بالاتجاه الصحيح في الحالتين. زر «تبديل للكاميرا الخلفية» أعلى المعاينة يبدّل بين الأمامية والخلفية — الخلفية أوضح عادةً إن صوّرك شخص آخر. كل شيء داخل متصفحك — لا يُرفع أي بث أو صورة لأي خادم. إن رفضت إذن الكاميرا، يمكنك السماح من إعدادات الموقع في المتصفح، أو استخدام «التصوير الموجّه بكاميرا الجوال» فهو يعمل دائماً.</p>
     <div class="active-banner hidden" id="camTargetLabel"></div>
-    <div class="camstage" id="camStage">
-      <video id="camVideo" playsinline webkit-playsinline muted autoplay></video>
+    <div class="camtoolbar camtoolbar-live">
       <button class="camflip" id="camFlipBtn" type="button" disabled
         aria-label="تبديل للكاميرا الخلفية">🔄 تبديل للكاميرا الخلفية</button>
+    </div>
+    <div class="camstage" id="camStage">
+      <video id="camVideo" playsinline webkit-playsinline muted autoplay></video>
       <div class="camguide" aria-hidden="true">
         <div class="vline"></div>
         <div class="oval"></div>
@@ -896,8 +911,8 @@
         <div class="gline eye"><span>مستوى العينين</span></div>
         <div class="gline chin"><span>الذقن</span></div>
       </div>
-      <div class="camhint" id="camHint">جارٍ فتح الكاميرا…</div>
     </div>
+    <div class="camhint" id="camHint" aria-live="polite">جارٍ فتح الكاميرا…</div>
     <div class="camchips" aria-live="polite">
       <span class="camchip" id="chipCam">الكاميرا: الأمامية</span>
       <span class="camchip" id="chipAlign">المحاذاة: —</span>
