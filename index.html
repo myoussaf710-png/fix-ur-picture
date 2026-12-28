@@ -456,8 +456,6 @@
     100%{opacity:0;transform:translate(var(--x),var(--y)) scale(1.05) rotate(120deg)}}
   @keyframes softPulse{0%,100%{opacity:1}50%{opacity:.55}}
   @keyframes bob{from{transform:translate(-50%,0)}to{transform:translate(-50%,-6px)}}
-  @keyframes ovalPulse{0%,100%{transform:translateX(-50%) scale(1)}
-    50%{transform:translateX(-50%) scale(1.018)}}
   @keyframes tickPop{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
 
   #scrollProgress{position:fixed;top:0;left:0;right:0;height:3px;z-index:60;pointer-events:none;
@@ -521,7 +519,6 @@
   .retake,.guided-help,.camerr,.active-banner{animation:cardPop .4s var(--ease) both}
 
   .guide-visual .sil-head{animation:bob 3.2s ease-in-out infinite alternate}
-  .guide-visual .oval{animation:ovalPulse 3.2s ease-in-out infinite}
   .guide-visual .eye,.review-stage .eye{animation:softPulse 2.2s ease-in-out infinite}
   .guide-tip{transition:transform .25s var(--spring);animation:rise .5s var(--ease) both}
   .guide-tip:nth-child(2){animation-delay:.06s}.guide-tip:nth-child(3){animation-delay:.12s}
@@ -529,13 +526,11 @@
   .verdict{position:relative}
   .verdict.pop{animation:cardPop .45s var(--ease) both}
   .verdict.checking{animation:softPulse 1.6s ease-in-out infinite}
-  .review-stage.scanning .oval{animation:ovalPulse 1.6s ease-in-out infinite}
   .meterlbl{position:relative}
   .celebrate-stars{position:absolute;inset:0;pointer-events:none;overflow:visible}
   .celebrate-stars span{position:absolute;left:50%;top:50%;font-size:15px;line-height:1;
     animation:starBurst .95s var(--ease) both}
 
-  .camstage.aligned .oval{animation:ovalPulse 1.8s ease-in-out infinite}
   .camchip{transition:transform .3s var(--spring)}
   .camchip.ok{transform:scale(1.05)}
 
@@ -575,7 +570,6 @@
     100%{box-shadow:0 14px 30px rgba(188,90,18,.34),0 0 0 0 rgba(200,100,26,0)}}
   @keyframes rippleGo{0%{transform:translate(-50%,-50%) scale(0);opacity:.65}
     100%{transform:translate(-50%,-50%) scale(1);opacity:0}}
-  @keyframes antsSpin{to{transform:rotate(360deg)}}
   @keyframes eyePulse{0%,100%{opacity:.5;filter:drop-shadow(0 0 0 rgba(76,195,138,0))}
     50%{opacity:1;filter:drop-shadow(0 0 7px rgba(76,195,138,.95))}}
   @keyframes badgePop{0%{transform:scale(0) rotate(-40deg)}
@@ -651,17 +645,12 @@
   .drop .big{animation:dropBob 2.6s ease-in-out infinite}
   .drop.over{transform:scale(1.025);border-width:2.5px}
 
-  /* camera guide: marching ants ring, pulsing eye line, stronger scan */
-  .camguide .oval,.guide-visual .oval,.review-stage .oval{overflow:visible}
-  .camguide .oval::after,.guide-visual .oval::after,.review-stage .oval::after{
-    content:"";position:absolute;inset:-11px;border-radius:50%;pointer-events:none;
-    background:repeating-conic-gradient(rgba(255,205,130,.95) 0deg 7deg,transparent 7deg 15deg);
-    -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4px));
-    mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4px));
-    animation:antsSpin 16s linear infinite}
-  .guide-visual .oval::after{background:repeating-conic-gradient(rgba(188,90,18,.9) 0deg 7deg,transparent 7deg 15deg)}
-  .camstage.aligned .oval::after{background:repeating-conic-gradient(rgba(102,187,106,1) 0deg 7deg,transparent 7deg 15deg);
-    animation-duration:5s}
+  /* camera guide: the oval frame itself is FIXED — a plain dashed
+     border that never rotates, pulses or moves while you align your
+     face (a rotating conic ring around an ellipse read as the whole
+     frame spinning inside the preview). Motion stays on the eye
+     line, the scanline and everything outside the frame. */
+  .camguide .oval,.guide-visual .oval,.review-stage .oval{animation:none}
   .camguide .eye,.guide-visual .eye,.review-stage .eye{animation:eyePulse 1.7s ease-in-out infinite}
   .guide-visual .sil-head{animation:bob 2.4s ease-in-out infinite alternate}
   @keyframes bob{from{transform:translate(-50%,0) rotate(-2deg)}to{transform:translate(-50%,-10px) rotate(2deg)}}
