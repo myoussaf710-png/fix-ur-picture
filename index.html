@@ -1116,6 +1116,20 @@
       transition:none!important}
   }
 
+
+  /* visual polish round (2026-12-30): same warm theme, clearer hierarchy */
+  .hero h1{line-height:1.35;letter-spacing:0}
+  .hero p{line-height:1.9}
+  .hero-actions{align-items:stretch}
+  #heroShootBtn{box-shadow:0 14px 30px rgba(188,90,18,.38)}
+  .hero-secondary{background:var(--card);color:var(--ink);border:1.5px solid var(--line);box-shadow:var(--shadow-soft)}
+  .hero-secondary small{color:var(--muted);opacity:1}
+  html[data-theme="dark"] .hero-secondary{background:#35261a;border-color:#5a4330;color:var(--ink)}
+  .chips .chip{font-weight:650;box-shadow:none}
+  .card{padding-block:26px}
+  .welcome{padding:22px}
+  .drop .big{color:var(--accent);display:flex;justify-content:center}
+  h2{letter-spacing:0}
 </style>
 </head>
 <body>
@@ -1128,11 +1142,11 @@
         <button class="icon-btn" id="themeBtn" type="button" aria-pressed="false" aria-label="التبديل للوضع الليلي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="tb-label">ليلي</span></button>
         <button class="icon-btn" id="shareSiteBtn" type="button" aria-label="مشاركة الموقع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span>شارك</span></button>
       </div></div>
-    <h1>صورتك جاهزة لشروط <span class="gold">الهجرة العشوائية DV</span></h1>
+    <h1>جهّز صورتك لشروط <span class="gold">الهجرة العشوائية DV</span></h1>
     <p>صوّر أو ارفع صورتك، أفحصها وأشرح نواقصها، ثم أقصّها من الأصل بالمقاس الرسمي <span class="ltr">600×600</span> — بلا أي تعديل يغيّر مظهرك.</p>
     <div class="hero-actions">
-      <button class="btn btn-gold hero-act" id="heroShootBtn" type="button"><span>📸 صوّر الآن<small>معاينة حية داخل الإطار البيضاوي</small></span></button>
-      <label class="btn btn-navy hero-act" id="heroUploadBtn" for="fileInput" tabindex="0" role="button" data-file-label><span>📁 ارفع صورة<small>من مكتبة صور جوالك</small></span></label>
+      <button class="btn btn-gold hero-act" id="heroShootBtn" type="button"><span>صوّر صورتك الآن<small>معاينة حية داخل الإطار البيضاوي</small></span></button>
+      <label class="btn hero-act hero-secondary" id="heroUploadBtn" for="fileInput" tabindex="0" role="button" data-file-label><span>ارفع صورة جاهزة<small>من مكتبة صور جوالك</small></span></label>
     </div>
     <div class="chips">
       <span class="chip">المقاس <b class="ltr">600×600 px</b></span>
@@ -1164,7 +1178,7 @@
     <h2>١ — ارفع صورتك</h2>
     <p class="sub">وجه كامل مواجه للكاميرا أمام خلفية بيضاء صافية. صورة منسوخة من هوية أو رخصة مرفوضة رسمياً.</p>
     <div class="drop" id="drop">
-      <div class="big">🖼️</div>
+      <div class="big" aria-hidden="true"><svg viewBox="0 0 24 24" width="52" height="52" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg></div>
       <p>اسحب صورتك هنا أو اخترها من جهازك</p>
       <small>JPEG أو PNG — كل ما كانت أبعادها أكبر كان القص أنظف. الحد الأدنى العملي 600×600.</small>
       <div class="btnrow">
