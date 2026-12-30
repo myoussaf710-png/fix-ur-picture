@@ -1463,6 +1463,7 @@
     <p class="sub">هذه المعاينة لترى <b>الشكل المطلوب فقط</b> قبل إعادة التصوير أمام حائط أبيض. وزارة الخارجية تمنع التعديل الرقمي الذي يغيّر المظهر، لذلك <b>لا يوجد زر تنزيل أو حفظ لهذه المعاينة إطلاقاً</b> — التنزيل دائماً للنسخة الآمنة المقصوصة من صورتك الأصلية. العزل هنا تقريب لوني بسيط داخل متصفحك وقد يخطئ عند حواف الشعر والملابس الفاتحة.</p>
     <div class="btnrow" style="justify-content:flex-start;margin-top:0">
       <button class="btn btn-ghost" id="expBtn" type="button">👁️ توليد المعاينة التجريبية</button>
+      <label style="display:flex;align-items:center;gap:10px;font-weight:750;font-size:14px">قوة العزل <input type="range" id="expStrength" min="0" max="100" value="50" style="flex:1;min-height:44px" aria-label="قوة عزل الخلفية"></label>
     </div>
     <div class="expframe hidden" id="expFrame">
       <img id="expImg" alt="معاينة تجريبية بخلفية بيضاء — لا تستخدم للتقديم" draggable="false">
@@ -3360,9 +3361,11 @@ $("expBtn").addEventListener("click",function(){
     var dx=(x-px*0.5)/(px*0.31),dy=(y-px*0.44)/(px*0.36);
     return dx*dx+dy*dy<1;
   }
+  var strength=(+$("expStrength").value||50)/100;
+  var seedTol=46+strength*48,growTol=38+strength*48;
   var mask=new Uint8Array(px*px),queue=new Int32Array(px*px),qh=0,qt=0;
   function seed(x,y){var n=y*px+x;
-    if(!mask[n]&&!inSubject(x,y)&&distAt(n*4)<70){mask[n]=1;queue[qt++]=n}}
+    if(!mask[n]&&!inSubject(x,y)&&distAt(n*4)<seedTol){mask[n]=1;queue[qt++]=n}}
   for(var x=0;x<px;x++)seed(x,0);
   var sideLimit=Math.floor(px*0.72);
   for(var y=0;y<sideLimit;y++){seed(0,y);seed(px-1,y)}
@@ -3370,7 +3373,7 @@ $("expBtn").addEventListener("click",function(){
     var n=queue[qh++],nx=n%px,ny=(n/px)|0;
     var nb=[nx>0?n-1:-1,nx<px-1?n+1:-1,ny>0?n-px:-1,ny<px-1?n+px:-1];
     for(var k=0;k<4;k++){var m=nb[k];
-      if(m>=0&&!mask[m]&&!inSubject(m%px,(m/px)|0)&&distAt(m*4)<62){mask[m]=1;queue[qt++]=m}}
+      if(m>=0&&!mask[m]&&!inSubject(m%px,(m/px)|0)&&distAt(m*4)<growTol){mask[m]=1;queue[qt++]=m}}
   }
   var out=ctx.createImageData(px,px),o=out.data;
   for(var n2=0;n2<px*px;n2++){
@@ -3384,6 +3387,12 @@ $("expBtn").addEventListener("click",function(){
       o[i2]=d[i2];o[i2+1]=d[i2+1];o[i2+2]=d[i2+2];
     }
     o[i2+3]=255;
+  }
+  if(qt<px*px*0.02){
+    $("expImg").src=src.toDataURL("image/jpeg",0.9);
+    $("expFrame").classList.remove("hidden");
+    $("expFrame").scrollIntoView({behavior:"smooth",block:"center"});
+    return;
   }
   ctx.putImageData(out,0,0);
   /* baked-in warning stripe so even a screenshot carries it */
@@ -4473,6 +4482,7 @@ $("expBtn").addEventListener("click",function(){
     <p class="sub">هذه المعاينة لترى <b>الشكل المطلوب فقط</b> قبل إعادة التصوير أمام حائط أبيض. وزارة الخارجية تمنع التعديل الرقمي الذي يغيّر المظهر، لذلك <b>لا يوجد زر تنزيل أو حفظ لهذه المعاينة إطلاقاً</b> — التنزيل دائماً للنسخة الآمنة المقصوصة من صورتك الأصلية. العزل هنا تقريب لوني بسيط داخل متصفحك وقد يخطئ عند حواف الشعر والملابس الفاتحة.</p>
     <div class="btnrow" style="justify-content:flex-start;margin-top:0">
       <button class="btn btn-ghost" id="expBtn" type="button">👁️ توليد المعاينة التجريبية</button>
+      <label style="display:flex;align-items:center;gap:10px;font-weight:750;font-size:14px">قوة العزل <input type="range" id="expStrength" min="0" max="100" value="50" style="flex:1;min-height:44px" aria-label="قوة عزل الخلفية"></label>
     </div>
     <div class="expframe hidden" id="expFrame">
       <img id="expImg" alt="معاينة تجريبية بخلفية بيضاء — لا تستخدم للتقديم" draggable="false">
@@ -6369,6 +6379,12 @@ $("expBtn").addEventListener("click",function(){
     o[i+1]=d[i+1]*t+255*(1-t);
     o[i+2]=d[i+2]*t+255*(1-t);
     o[i+3]=255;
+  }
+  if(qt<px*px*0.02){
+    $("expImg").src=src.toDataURL("image/jpeg",0.9);
+    $("expFrame").classList.remove("hidden");
+    $("expFrame").scrollIntoView({behavior:"smooth",block:"center"});
+    return;
   }
   ctx.putImageData(out,0,0);
   /* baked-in warning stripe so even a screenshot carries it */
