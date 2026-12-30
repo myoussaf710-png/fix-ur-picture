@@ -3341,6 +3341,3016 @@ function capturePhoto(){
 $("shutterBtn").addEventListener("click",capturePhoto);
 
 /* ---------- experimental white-background preview ---------- */
+/* Flood-fill from the borders only: pixels similar to the background colour
+   are whitened ONLY if connected to the image edge, so face, hair and light
+   clothes inside the frame are never whitened (2026-12-30 fix). */
+$("expBtn").addEventListener("click",function(){
+  if(!state.img)return;
+  var px=600,src=makeCropCanvas(px),ctx=src.getContext("2d",{willReadFrequently:true});
+  var imgData=ctx.getImageData(0,0,px,px),d=imgData.data;
+  /* estimate background colour from the top corners and top edge */
+  var samples=[[4,4],[px-5,4],[px>>1,4],[4,px>>2],[px-5,px>>2]],br=0,bg=0,bb=0;
+  samples.forEach(function(p){var i=(p[1]*px+p[0])*4;br+=d[i];bg+=d[i+1];bb+=d[i+2]});
+  br/=samples.length;bg/=samples.length;bb/=samples.length;
+  function distAt(i){var dr=d[i]-br,dg=d[i+1]-bg,db=d[i+2]-bb;
+    return Math.sqrt(dr*dr+dg*dg+db*db)}
+  /* subject protection zone: the head/shoulders area is never whitened,
+     even when skin or clothes are close to the background colour */
+  function inSubject(x,y){
+    var dx=(x-px*0.5)/(px*0.31),dy=(y-px*0.44)/(px*0.36);
+    return dx*dx+dy*dy<1;
+  }
+  var mask=new Uint8Array(px*px),queue=new Int32Array(px*px),qh=0,qt=0;
+  function seed(x,y){var n=y*px+x;
+    if(!mask[n]&&!inSubject(x,y)&&distAt(n*4)<70){mask[n]=1;queue[qt++]=n}}
+  for(var x=0;x<px;x++)seed(x,0);
+  var sideLimit=Math.floor(px*0.72);
+  for(var y=0;y<sideLimit;y++){seed(0,y);seed(px-1,y)}
+  while(qh<qt){
+    var n=queue[qh++],nx=n%px,ny=(n/px)|0;
+    var nb=[nx>0?n-1:-1,nx<px-1?n+1:-1,ny>0?n-px:-1,ny<px-1?n+px:-1];
+    for(var k=0;k<4;k++){var m=nb[k];
+      if(m>=0&&!mask[m]&&!inSubject(m%px,(m/px)|0)&&distAt(m*4)<62){mask[m]=1;queue[qt++]=m}}
+  }
+  var out=ctx.createImageData(px,px),o=out.data;
+  for(var n2=0;n2<px*px;n2++){
+    var i2=n2*4;
+    if(mask[n2]){
+      var t=Math.max(0,Math.min(1,(distAt(i2)-26)/44));
+      o[i2]=d[i2]*t+255*(1-t);
+      o[i2+1]=d[i2+1]*t+255*(1-t);
+      o[i2+2]=d[i2+2]*t+255*(1-t);
+    }else{
+      o[i2]=d[i2];o[i2+1]=d[i2+1];o[i2+2]=d[i2+2];
+    }
+    o[i2+3]=255;
+  }
+  ctx.putImageData(out,0,0);
+  /* baked-in warning stripe so even a screenshot carries it */
+  ctx.fillStyle="rgba(179,38,30,.94)";ctx.fillRect(0,px-64,px,64);
+  ctx.fillStyle="#ffffff";ctx.textAlign="center";
+  ctx.font="700 30px 'IBM Plex Sans Arabic',sans-serif";
+  ctx.fillText("معاينة تجريبية — لا تستخدمها للتقديم",px/2,px-24);
+  $("expImg").src=src.toDataURL("image/jpeg",0.9);
+  $("expFrame").classList.remove("hidden");
+  $("expFrame").scrollIntoView({behavior:"smooth",block:"center"});
+});
+/* ---------- family mode ---------- */
+  .fam-head{display:flex;flex-wrap:wrap;gap:11px;align-items:center;justify-content:space-between}
+  .fam-reminder{margin-top:14px;border-radius:24px;padding:14px 17px;font-size:14px;line-height:1.9;font-weight:550;color:var(--ink);
+    background:var(--warn-bg);border:1px solid #ecd28a}
+  .fam-summary{margin-top:14px;font-size:14.5px;font-weight:750;color:var(--ink)}
+  .fam-empty{margin-top:16px;border:1.5px dashed #d9c3a5;border-radius:24px;padding:26px 18px;
+    text-align:center;color:var(--muted);font-size:14.5px;line-height:1.9;font-weight:550;background:var(--card-soft)}
+  .fam-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px;margin-top:16px}
+  .fam-card{border-radius:26px;padding:18px;background:var(--card-soft);
+    border:1px solid var(--line-soft)}
+  .fam-card.active{outline:2.5px solid var(--accent);outline-offset:2px;background:var(--select)}
+  .fam-top{display:flex;gap:14px;align-items:flex-start}
+  .fam-thumb{flex:none;width:84px;height:84px;border-radius:18px;object-fit:cover;background:var(--cream);
+    border:1px solid var(--line);display:grid;place-items:center;font-size:30px;color:var(--muted);overflow:hidden}
+  .fam-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .fam-name{width:100%;border:1px solid var(--line);border-radius:999px;padding:10px 16px;
+    background:#fff;color:var(--ink);font-weight:700;font-size:15px;min-height:46px}
+  .fam-name:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .fam-status{display:inline-block;margin-top:9px;border-radius:999px;padding:5px 13px;font-size:13px;font-weight:800}
+  .fam-status.wait{background:var(--cream);color:var(--muted);border:1px solid var(--line)}
+  .fam-status.retake{background:var(--bad-bg);color:var(--bad)}
+  .fam-status.pending{background:var(--warn-bg);color:var(--warn)}
+  .fam-status.ready{background:var(--ok-bg);color:var(--ok)}
+  .fam-reason{margin:9px 0 0;font-size:13.5px;line-height:1.8;color:var(--muted);font-weight:550}
+  .fam-meta{margin-top:9px;font-size:12.5px;color:var(--muted);font-weight:600;line-height:1.7}
+  .fam-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .fam-btn{border-radius:999px;padding:9px 15px;font-size:13.5px;font-weight:750;min-height:44px;
+    border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center}
+  .fam-btn.primary{background:linear-gradient(135deg,var(--accent2),var(--accent-deep));border-color:var(--accent);color:#fff}
+  .fam-btn.danger{color:var(--bad)}
+  .fam-btn[disabled]{opacity:.45;pointer-events:none}
+  .active-banner{margin:0 0 16px;border-radius:20px;padding:12px 16px;font-size:14.5px;font-weight:750;color:var(--ink);
+    background:var(--select);border:1px solid var(--accent);line-height:1.8}
+
+  /* ---------- interview print sheet ---------- */
+  .print-box{margin-top:20px;border-radius:26px;padding:18px;background:var(--card-soft);
+    border:1px solid var(--line-soft)}
+  .print-box h3{margin:0 0 6px;font-size:17px;font-weight:800;color:var(--ink)}
+  .print-box p{margin:0 0 14px;color:var(--muted);font-size:14px;line-height:1.9;font-weight:500}
+  .print-hint{margin-top:10px;font-size:13.5px;font-weight:700;color:var(--warn);line-height:1.8}
+  .print-hint.ready{color:var(--ok)}
+  .print-preview{max-width:520px;margin:0 auto;border-radius:20px;overflow:hidden;
+    border:1px solid var(--line);background:#fff;box-shadow:var(--shadow)}
+  .print-preview img{display:block;width:100%;height:auto}
+  .print-steps{margin:16px auto 0;max-width:640px;padding-inline-start:22px;
+    font-size:14.5px;line-height:2.05;font-weight:550;color:var(--ink)}
+  .print-steps b{color:var(--bad)}
+  @media (max-width:560px){
+    .fam-grid{grid-template-columns:1fr}
+    .fam-head .btn{flex:1 1 auto}
+  }
+  @media (max-width:560px){
+    .wrap{padding:14px 12px 48px}
+    .hero{border-radius:30px;padding:26px 20px 22px}
+    .card{border-radius:26px;padding:20px 16px}
+    .step{flex-basis:calc(50% - 5px);font-size:13px;padding-inline-end:10px}
+    .btn{padding:13px 19px;font-size:15px}
+    .metrics{gap:8px}.metric .v{font-size:17px}
+    .camerr .btnrow .btn{flex:1 1 auto}
+  }
+
+  /* ============ motion system (transform/opacity only, no libraries) ============ */
+  .wrap{z-index:1}
+  body::before{content:"";position:fixed;inset:-12%;pointer-events:none;z-index:0;
+    background:
+      radial-gradient(560px 380px at 88% 6%,rgba(200,100,26,.13),transparent 65%),
+      radial-gradient(520px 420px at 6% 88%,rgba(179,38,30,.07),transparent 65%),
+      radial-gradient(460px 340px at 55% 45%,rgba(255,242,196,.35),transparent 70%);
+    animation:ambientDrift 20s ease-in-out infinite alternate}
+  @keyframes ambientDrift{from{transform:translate3d(0,0,0) rotate(0deg)}
+    to{transform:translate3d(-2.5%,2%,0) rotate(1.2deg)}}
+  @keyframes eagleFloat{0%,100%{transform:translateY(0) rotate(0deg)}
+    50%{transform:translateY(-5px) rotate(-1.6deg)}}
+  @keyframes eagleDrift{from{transform:rotate(-6deg) translateY(0)}
+    to{transform:rotate(-2deg) translateY(14px)}}
+  @keyframes pop{0%{transform:scale(.4)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+  @keyframes cardPop{from{opacity:0;transform:translateY(16px) scale(.992)}
+    to{opacity:1;transform:none}}
+  @keyframes ringPulse{0%{opacity:.55;transform:scale(1)}
+    70%{opacity:0;transform:scale(1.07)}100%{opacity:0;transform:scale(1.07)}}
+  @keyframes meterSheen{0%,55%{transform:translateX(120%)}90%,100%{transform:translateX(-120%)}}
+  @keyframes starBurst{0%{opacity:1;transform:translate(0,0) scale(.35) rotate(0deg)}
+    100%{opacity:0;transform:translate(var(--x),var(--y)) scale(1.05) rotate(120deg)}}
+  @keyframes softPulse{0%,100%{opacity:1}50%{opacity:.55}}
+  @keyframes bob{from{transform:translate(-50%,0)}to{transform:translate(-50%,-6px)}}
+  @keyframes tickPop{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
+
+  #scrollProgress{position:fixed;top:0;left:0;right:0;height:3px;z-index:60;pointer-events:none;
+    background:linear-gradient(90deg,#b3261e,var(--accent2) 55%,#27407c);
+    transform:scaleX(0);transform-origin:100% 50%}
+
+  /* scroll reveal: content is never pre-hidden (visible without JS and
+     before scrolling); IntersectionObserver adds .in as a card enters
+     the viewport and the fade-up plays from there */
+  .motion-ready .reveal.in{animation:cardPop .5s var(--ease) backwards}
+  @media (hover:hover){
+    .card:hover{transform:translateY(-2px)}
+    .chip:hover,.guide-tip:hover{transform:translateY(-2px)}
+    .check:hover{transform:translateX(-3px)}
+    .ba:hover .bar::after{transform:translate(-50%,-50%) scale(1.12)}
+  }
+  .card-pop{animation:cardPop .45s var(--ease) backwards}
+
+  .hero h1 .gold{position:relative}
+  .hero h1 .gold::after{content:"";position:absolute;inset-inline:0;bottom:-3px;height:4px;
+    border-radius:999px;background:linear-gradient(90deg,#b3261e,var(--accent2),#27407c);
+    transform:scaleX(0);transform-origin:100% 50%;
+    animation:goldLine .7s var(--ease) .45s both}
+  @keyframes goldLine{to{transform:scaleX(1)}}
+  .chip{transition:transform .25s var(--spring);animation:rise .5s var(--ease) both}
+  .chip:nth-child(2){animation-delay:.06s}.chip:nth-child(3){animation-delay:.12s}
+  .chip:nth-child(4){animation-delay:.18s}.chip:nth-child(5){animation-delay:.24s}
+  .brand,.hero h1,.hero p{animation:rise .6s var(--ease) both}
+  .hero h1{animation-delay:.07s}.hero p{animation-delay:.14s}
+
+  /* primary CTA attention ring (transform/opacity) */
+  #guidedBtn,#guidedShootBtn{position:relative}
+  #guidedBtn::after,#guidedShootBtn::after{content:"";position:absolute;inset:0;
+    border-radius:inherit;border:2px solid var(--accent);pointer-events:none;
+    animation:ringPulse 2.4s var(--ease) infinite}
+  .btn:focus-visible,.fam-btn:focus-visible,.shutter:focus-visible,
+  .manual input:focus-visible,.fam-name:focus-visible{
+    outline:3px solid rgba(188,90,18,.55);outline-offset:2px}
+  .fam-btn{transition:transform .18s var(--spring)}
+  .fam-btn:hover{transform:translateY(-1.5px);filter:brightness(1.03)}
+  .fam-btn:active{transform:scale(.97);transition-duration:.1s}
+  .shutter{transition:transform .15s var(--spring),opacity .2s var(--ease)}
+  .shutter:hover{transform:scale(1.05)}
+
+  .drop{transition:transform .3s var(--ease)}
+  .drop.over{transform:scale(1.012)}
+  .drop .big{display:inline-block;animation:eagleFloat 3.6s ease-in-out infinite}
+  .privacy .ic{display:inline-block;transition:transform .3s var(--spring)}
+  .privacy:hover .ic{transform:rotate(-10deg) scale(1.15)}
+
+  .step{transition:transform .35s var(--ease)}
+  .step.active{transform:scale(1.025)}
+  .step.active .dot{animation:softPulse 1.8s ease-in-out infinite}
+  .step.done .dot{animation:pop .4s var(--spring) both}
+
+  .check{transition:opacity .45s var(--ease),transform .45s var(--ease)}
+  .check.show .badge{animation:pop .45s var(--spring) both}
+  .metric{transition:transform .3s var(--ease)}
+  .metric.tick{animation:tickPop .35s var(--ease)}
+  .stage.scanning .hint{animation:softPulse 1.4s ease-in-out infinite}
+  .retake,.guided-help,.camerr,.active-banner{animation:cardPop .4s var(--ease) both}
+
+  .guide-visual .sil-head{animation:bob 3.2s ease-in-out infinite alternate}
+  .guide-visual .eye,.review-stage .eye{animation:softPulse 2.2s ease-in-out infinite}
+  .guide-tip{transition:transform .25s var(--spring);animation:rise .5s var(--ease) both}
+  .guide-tip:nth-child(2){animation-delay:.06s}.guide-tip:nth-child(3){animation-delay:.12s}
+  .guide-tip:nth-child(4){animation-delay:.18s}
+  .verdict{position:relative}
+  .verdict.pop{animation:cardPop .45s var(--ease) both}
+  .verdict.checking{animation:softPulse 1.6s ease-in-out infinite}
+  .meterlbl{position:relative}
+  .celebrate-stars{position:absolute;inset:0;pointer-events:none;overflow:visible}
+  .celebrate-stars span{position:absolute;left:50%;top:50%;font-size:15px;line-height:1;
+    animation:starBurst .95s var(--ease) both}
+
+  .camchip{transition:transform .3s var(--spring)}
+  .camchip.ok{transform:scale(1.05)}
+
+  .ba .bar::after{transition:transform .25s var(--spring)}
+  .spec>span{animation:pop .4s var(--spring) both}
+  .spec>span:nth-child(2){animation-delay:.05s}.spec>span:nth-child(3){animation-delay:.1s}
+  .spec>span:nth-child(4){animation-delay:.15s}.spec>span:nth-child(5){animation-delay:.2s}
+
+  .manual input:checked{animation:pop .35s var(--spring) both}
+  .fam-card{transition:transform .3s var(--ease)}
+  @media (hover:hover){.fam-card:hover{transform:translateY(-2px)}}
+  .fam-card.fam-new{animation:cardPop .5s var(--ease) both}
+  .expframe:not(.hidden){animation:cardPop .5s var(--ease) both}
+  .print-preview{animation:cardPop .5s var(--ease) both}
+  footer{transition:transform .35s var(--ease)}
+
+  /* ============ strong motion pass (user: previous was far too weak) ============ */
+  @keyframes riseStrong{0%{opacity:0;transform:translateY(44px) scale(.96);filter:blur(6px)}
+    60%{opacity:1;filter:blur(0)}100%{opacity:1;transform:none;filter:none}}
+  @keyframes slideZoom{0%{opacity:0;transform:translateY(52px) scale(.93);filter:blur(7px)}
+    55%{opacity:1;transform:translateY(-6px) scale(1.012);filter:blur(0)}
+    75%{transform:translateY(2px) scale(.998)}100%{opacity:1;transform:none;filter:none}}
+  @keyframes childIn{0%{opacity:0;transform:translateY(30px) scale(.97)}
+    100%{opacity:1;transform:none}}
+  @keyframes eagleFlight{0%,100%{transform:translateY(2px) rotate(-3deg) scale(1)}
+    30%{transform:translateY(-10px) rotate(2.5deg) scale(1.05)}
+    55%{transform:translateY(-13px) rotate(-1deg) scale(1.06)}
+    78%{transform:translateY(-5px) rotate(3deg) scale(1.03)}}
+  @keyframes starFloat{0%{transform:translateY(14px) rotate(0deg) scale(.8);opacity:.15}
+    50%{opacity:.95}100%{transform:translateY(-20px) rotate(70deg) scale(1.15);opacity:.3}}
+  @keyframes titleShine{0%{background-position:120% 50%}55%,100%{background-position:-60% 50%}}
+  @keyframes flagFlow{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+  @keyframes sweep{0%,55%{transform:translateX(190%) skewX(-18deg)}
+    85%,100%{transform:translateX(-240%) skewX(-18deg)}}
+  @keyframes ctaPulse{0%{box-shadow:0 14px 30px rgba(188,90,18,.34),0 0 0 0 rgba(200,100,26,.5)}
+    70%{box-shadow:0 14px 30px rgba(188,90,18,.34),0 0 0 17px rgba(200,100,26,0)}
+    100%{box-shadow:0 14px 30px rgba(188,90,18,.34),0 0 0 0 rgba(200,100,26,0)}}
+  @keyframes rippleGo{0%{transform:translate(-50%,-50%) scale(0);opacity:.65}
+    100%{transform:translate(-50%,-50%) scale(1);opacity:0}}
+  @keyframes eyePulse{0%,100%{opacity:.5;filter:drop-shadow(0 0 0 rgba(76,195,138,0))}
+    50%{opacity:1;filter:drop-shadow(0 0 7px rgba(76,195,138,.95))}}
+  @keyframes badgePop{0%{transform:scale(0) rotate(-40deg)}
+    55%{transform:scale(1.5) rotate(8deg)}75%{transform:scale(.88) rotate(-3deg)}
+    100%{transform:scale(1) rotate(0deg)}}
+  @keyframes stepGlow{0%,100%{transform:scale(1.03)}
+    50%{transform:scale(1.07)}}
+  @keyframes dropBob{0%,100%{transform:translateY(0) rotate(-4deg) scale(1)}
+    50%{transform:translateY(-11px) rotate(4deg) scale(1.1)}}
+
+  /* hero: floating flag stars, flying eagle, shining title, flowing flag line */
+  .hero{animation:riseStrong .85s var(--ease) backwards}
+  .hero-stars{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;opacity:.4}
+  .hero .brand,.hero h1,.hero p,.hero .chips{position:relative;z-index:2}
+  .hero-stars span{position:absolute;line-height:1;will-change:transform,opacity;
+    animation:starFloat 6s ease-in-out infinite alternate}
+  .brand img{animation:eagleFlight 3.4s ease-in-out infinite}
+  .hero::after{opacity:.15;width:248px;height:248px}
+  .brand,.hero h1,.hero p{animation:riseStrong .8s var(--ease) backwards}
+  .hero h1{animation-delay:.1s}.hero p{animation-delay:.22s}
+  .hero h1{background:linear-gradient(100deg,var(--ink) 38%,#c8641a 50%,var(--ink) 62%);
+    background-size:220% 100%;-webkit-background-clip:text;background-clip:text;
+    -webkit-text-fill-color:transparent;animation:riseStrong .8s var(--ease) .1s backwards,
+    titleShine 4.5s ease-in-out 1.1s infinite}
+  .hero h1 .gold{-webkit-text-fill-color:var(--accent)}
+  .hero h1 .gold::after{height:5px;background:linear-gradient(90deg,#b3261e,#fff,#27407c,#b3261e);
+    background-size:200% 100%;animation:goldLine .8s var(--ease) .55s both,
+    flagFlow 3s linear 1.4s infinite}
+  .chip{animation:childIn .65s var(--spring) backwards}
+  .chip:nth-child(1){animation-delay:.34s}.chip:nth-child(2){animation-delay:.43s}
+  .chip:nth-child(3){animation-delay:.52s}.chip:nth-child(4){animation-delay:.61s}
+  .chip:nth-child(5){animation-delay:.7s}
+  .step{animation:childIn .65s var(--spring) backwards}
+  .step:nth-child(1){animation-delay:.4s}.step:nth-child(2){animation-delay:.5s}
+  .step:nth-child(3){animation-delay:.6s}.step:nth-child(4){animation-delay:.7s}
+  .step:nth-child(5){animation-delay:.8s}
+  .step.active{animation:stepGlow 1.9s ease-in-out infinite}
+  #scrollProgress{height:5px;background:linear-gradient(90deg,#b3261e,#fff 30%,var(--accent2) 55%,#27407c);
+    box-shadow:0 2px 10px rgba(179,38,30,.4)}
+
+  /* scroll reveal: big rise + scale + blur clearing, children staggered.
+     Content is never pre-hidden: the entrance animation starts just
+     before the card scrolls into view (rootMargin in JS). */
+  .motion-ready .reveal.in{animation:slideZoom .85s var(--spring) backwards}
+  .motion-ready .reveal.in>*{animation:childIn .7s var(--spring) backwards}
+  .motion-ready .reveal.in>*:nth-child(2){animation-delay:.09s}
+  .motion-ready .reveal.in>*:nth-child(3){animation-delay:.18s}
+  .motion-ready .reveal.in>*:nth-child(4){animation-delay:.27s}
+  .motion-ready .reveal.in>*:nth-child(5){animation-delay:.36s}
+  .motion-ready .reveal.in>*:nth-child(n+6){animation-delay:.45s}
+  .card-pop{animation:slideZoom .7s var(--spring) backwards}
+  .card-pop>*{animation:childIn .65s var(--spring) backwards}
+  .card-pop>*:nth-child(2){animation-delay:.08s}
+  .card-pop>*:nth-child(3){animation-delay:.16s}
+  .card-pop>*:nth-child(4){animation-delay:.24s}
+  .card-pop>*:nth-child(n+5){animation-delay:.32s}
+  /* action rows never wait for the stagger: the shoot button is instant */
+  .motion-ready .reveal.in>.btnrow,.card-pop>.btnrow,.card-pop>.sticky-actions{animation:none}
+  .card.tilting,.hero.tilting,.fam-card.tilting{transition:transform .16s ease-out;will-change:transform}
+  .fam-card.fam-new{animation:slideZoom .7s var(--spring) backwards}
+  .verdict.pop{animation:slideZoom .65s var(--spring) backwards}
+
+  /* buttons: sweep shine, pulse ring, ripple, firm press */
+  .btn,.fam-btn{position:relative;overflow:hidden}
+  .btn-gold::before{content:"";position:absolute;top:0;bottom:0;left:0;width:55%;
+    pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);
+    transform:translateX(190%) skewX(-18deg);animation:sweep 2.9s ease-in-out infinite}
+  #guidedBtn,#guidedShootBtn{animation:ctaPulse 1.9s ease-out infinite}
+  #guidedBtn::after,#guidedShootBtn::after{display:none}
+  .btn:active,.fam-btn:active,.camflip:active{transform:scale(.93);transition-duration:.08s}
+  .ripple{position:absolute;border-radius:50%;pointer-events:none;z-index:1;
+    background:rgba(255,255,255,.6);animation:rippleGo .6s ease-out forwards}
+  .drop .big{animation:dropBob 2.6s ease-in-out infinite}
+  .drop.over{transform:scale(1.025);border-width:2.5px}
+
+  /* camera guide: the oval frame itself is FIXED — a plain dashed
+     border that never rotates, pulses or moves while you align your
+     face (a rotating conic ring around an ellipse read as the whole
+     frame spinning inside the preview). Motion stays on the eye
+     line, the scanline and everything outside the frame. */
+  .camguide .oval,.guide-visual .oval,.review-stage .oval{animation:none}
+  .camguide .eye,.guide-visual .eye,.review-stage .eye{animation:eyePulse 1.7s ease-in-out infinite}
+  .guide-visual .sil-head{animation:bob 2.4s ease-in-out infinite alternate}
+  @keyframes bob{from{transform:translate(-50%,0) rotate(-2deg)}to{transform:translate(-50%,-10px) rotate(2deg)}}
+  .scanline{height:24%;background:linear-gradient(180deg,transparent,rgba(255,180,80,.5) 55%,rgba(255,255,255,1) 90%,rgba(255,205,130,.9) 96%,transparent);
+    filter:drop-shadow(0 4px 14px rgba(255,190,90,.85))}
+  .scanning .scanline{animation:scan 1.05s ease-in-out infinite alternate}
+  .shutter{animation:ctaPulse 2.2s ease-out infinite}
+  .shutter:active{transform:scale(.86)}
+
+  /* success moments: springy badges, bigger star burst, lively checks */
+  .check{transform:translateX(42px) scale(.95);filter:blur(4px);
+    transition:opacity .55s var(--ease),transform .65s var(--spring),filter .5s var(--ease)}
+  .check.show{transform:none;filter:none}
+  .check.show .badge{animation:badgePop .65s var(--spring) both}
+  .print-hint{position:relative}
+  @media print{.motion-ready .reveal{opacity:1!important;transform:none!important;filter:none!important}
+    .hero-stars,#scrollProgress{display:none!important}}
+  .celebrate-stars span{font-size:19px;text-shadow:0 2px 8px rgba(61,35,20,.35)}
+  @keyframes starBurst{0%{opacity:1;transform:translate(-50%,-50%) scale(.3) rotate(0deg)}
+    55%{opacity:1;transform:translate(calc(-50% + var(--x)),calc(-50% + var(--y))) scale(1.25) rotate(170deg)}
+    100%{opacity:0;transform:translate(calc(-50% + var(--x)),calc(-50% + var(--y) + 52px)) scale(.25) rotate(300deg)}}
+  .manual input:checked{animation:badgePop .55s var(--spring) both}
+  .spec>span{animation:badgePop .55s var(--spring) backwards}
+  .camchip.ok{animation:badgePop .5s var(--spring) both}
+  .metric.tick{animation:badgePop .45s var(--spring)}
+
+  /* ============ horizontal-overflow guard (iOS Safari, RTL) ============
+     Nothing may extend past the viewport at phone widths: the ambient
+     backdrop stays inside the screen, entrances move vertically only,
+     celebration stars are clipped to their card, and every card, bar
+     and button can shrink below its content size. overflow-x:clip
+     (unlike hidden) creates no scroll container, so the sticky shoot
+     bar keeps sticking to the viewport. */
+  html,body{overflow-x:hidden;overflow-x:clip;max-width:100%}
+  body::before{inset:0}
+  @keyframes ambientDrift{from{transform:translate3d(0,0,0) rotate(0deg)}
+    to{transform:translate3d(-1%,1%,0) rotate(.6deg)}}
+  .wrap{width:100%;max-width:min(1080px,100%);
+    padding-inline:max(14px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px))}
+  .hero,.card,footer,.steps,.drop,.guide-visual,.camstage,.review-stage,
+  .ba,.expframe,.print-preview,.btnrow,.sticky-actions,.guide-tips,
+  .camchips,.metrics,.checks,.manual,.spec,.chips{
+    max-width:100%;min-width:0}
+  .card,.hero,footer{overflow-x:clip}
+  .grid>*{min-width:0}
+  .fam-grid{grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr))}
+  img,video,canvas,svg{max-width:100%}
+  .btn,.fam-btn{max-width:100%;min-width:0;white-space:normal;
+    text-align:center;overflow-wrap:break-word}
+  .sticky-actions{width:100%}
+  #guidedShootBtn{flex:2 1 150px}
+  #guidedCancelBtn{flex:1 1 76px}
+  .guide-visual{width:100%}
+  .guide-visual .gline,.camguide .gline{left:4%;right:4%}
+  .guide-visual .gline span,.camguide .gline span{
+    max-width:72%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* checks enter vertically: a sideways pre-state pushed them past the
+     card edge and widened the page in RTL */
+  .check{transform:translateY(16px) scale(.97)}
+  .check.show{transform:none}
+  /* celebration stars stay inside their host card */
+  .verdict,.meterlbl,.print-hint{overflow-x:clip}
+  @keyframes stepGlow{0%,100%{transform:scale(1.015)}50%{transform:scale(1.04)}}
+  @media (max-width:560px){
+    #guidedShootBtn{font-size:16px;padding-inline:12px}
+    #guidedCancelBtn{padding-inline:10px}
+    .card{padding-inline:16px}
+  }
+
+  /* ---------- guided live preview inside the guide frame ----------
+     The user's face appears live inside the same oval frame; the
+     silhouette model shows only when the live camera is blocked,
+     refused or paused, with an explicit note saying so. */
+  .guide-visual video{position:absolute;inset:0;width:100%;height:100%;
+    object-fit:cover;transform:scaleX(-1);display:none;background:#1d1208}
+  .guide-visual.live{background:#1d1208}
+  .guide-visual.live video{display:block}
+  .guide-visual.rear video{transform:none}
+  .guide-visual.live .sil-head,.guide-visual.live .sil-body{display:none}
+  .guide-visual .oval,.guide-visual .gline,.guide-visual .vline{z-index:2}
+  .guide-visual.aligned .oval{border-color:#4caf50;border-style:solid}
+  .guide-visual .gline span{inset-inline-start:6px;max-width:calc(100% - 12px)}
+  /* chin label sits above its line, fully inside the frame */
+  .guide-visual .chin span,.camguide .chin span{top:-27px}
+  #guidedCaptureBtn{flex:2 1 150px;min-height:56px;font-size:17px;
+    animation:ctaPulse 1.9s ease-out infinite}
+  #guidedShootBtn{flex:1.3 1 118px;min-height:56px;font-size:14.5px;padding-inline:12px}
+  #guidedShootBtn.btn-ghost{animation:none}
+  #guidedCard .camnotice{margin:0 0 14px}
+  #guidedModelNote .btnrow{justify-content:flex-start;margin-top:12px}
+  @media (max-width:560px){
+    .guide-visual,.camtoolbar-guided,#guidedHint{max-width:min(348px,88vw)}
+    #guidedCaptureBtn{font-size:16px}
+    #guidedShootBtn{font-size:13.5px}
+  }
+
+
+  /* ============ UX upgrade: hierarchy, sticky steps, toast, readiness ============ */
+  :root{--muted:#7c4a2d;--warn:#7a5200;--radius-sm:20px;--tap:48px}
+  html{scroll-padding-top:96px}
+  .card,footer,.hero{scroll-margin-top:96px}
+  /* lighter hero */
+  .hero{padding:24px 26px 22px}
+  .brand{margin-bottom:10px}.brand img{width:48px;height:48px;border-radius:14px}
+  .brand span{font-size:17px}
+  .hero h1{font-size:clamp(25px,5vw,38px);margin-bottom:8px}
+  .hero p{font-size:15.5px;line-height:1.8}
+  .chips{margin-top:16px;gap:7px}
+  .chip{padding:7px 12px;font-size:12.5px;min-height:36px}
+  /* sticky 3-stage progress bar: always tells the user where they are */
+  .stepsbar{position:sticky;z-index:40;margin:16px 0 2px;
+    top:max(8px,env(safe-area-inset-top,0px));
+    padding:8px 10px 7px;border-radius:26px;
+    background:rgba(255,254,250,.92);border:1px solid var(--line);
+    box-shadow:var(--shadow-soft);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .steps{margin:0;gap:6px;flex-wrap:nowrap;position:relative}
+  .steps::before{content:"";position:absolute;inset-inline:8%;top:50%;height:3px;
+    border-radius:999px;background:var(--line);transform:translateY(-50%)}
+  .steps::after{content:"";position:absolute;inset-inline-start:8%;top:50%;height:3px;
+    border-radius:999px;background:linear-gradient(90deg,var(--accent2),var(--ok));
+    transform:translateY(-50%);width:calc(var(--p,0)*84%);
+    transition:width .6s var(--ease)}
+  .step{flex:1 1 0;min-width:0;justify-content:center;position:relative;z-index:1;
+    padding:7px 6px;font-size:13px;min-height:44px;text-align:center;
+    background:rgba(251,247,239,.96)}
+  .step .dot{width:26px;height:26px;font-size:12.5px}
+  .step .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #nextHint{margin:6px 4px 0;text-align:center;font-size:13px;font-weight:700;
+    color:var(--accent-deep);line-height:1.6}
+  /* collapsible detail sections */
+  details.fold{margin-top:14px;border-radius:var(--radius-sm);
+    background:var(--card-soft);border:1px solid var(--line-soft)}
+  details.fold>summary{cursor:pointer;list-style:none;min-height:var(--tap);
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:12px 16px;font-weight:750;font-size:14.5px;color:var(--ink);
+    -webkit-user-select:none;user-select:none}
+  details.fold>summary::-webkit-details-marker{display:none}
+  details.fold>summary::after{content:"⌄";font-size:20px;line-height:1;color:var(--accent);
+    transition:transform .3s var(--spring)}
+  details.fold[open]>summary::after{transform:rotate(180deg)}
+  details.fold>summary:focus-visible{outline:3px solid rgba(188,90,18,.55);outline-offset:2px}
+  details.fold .fold-body{padding:0 16px 16px}
+  details.fold .guide-tips{margin-top:2px}
+  /* toast */
+  #toast{position:fixed;z-index:80;inset-inline:16px;max-width:520px;margin:0 auto;
+    bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 96px);
+    padding:13px 18px;border-radius:20px;text-align:center;pointer-events:none;
+    font-size:14.5px;font-weight:750;line-height:1.7;color:#fff;
+    background:rgba(61,35,20,.95);border:1px solid rgba(255,255,255,.35);
+    box-shadow:0 18px 40px rgba(61,35,20,.35);
+    opacity:0;transform:translateY(16px) scale(.97);
+    transition:opacity .35s var(--ease),transform .45s var(--spring)}
+  #toast.show{opacity:1;transform:none}
+  #toast.ok{background:rgba(30,92,36,.96)}
+  #toast.bad{background:rgba(140,28,20,.96)}
+  /* skeleton loading rows */
+  .skel{list-style:none;border-radius:24px;padding:16px;overflow:hidden;position:relative;
+    background:var(--card-soft);border:1px solid var(--line-soft)}
+  .skel i{display:block;height:14px;border-radius:999px;background:var(--line);margin:6px 0}
+  .skel i.short{width:55%}
+  .skel::after{content:"";position:absolute;inset:0;
+    background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.75) 50%,transparent 70%);
+    transform:translateX(120%);animation:meterSheen 1.4s ease-in-out infinite}
+  /* readiness ring before download */
+  .readybox{display:flex;align-items:center;gap:16px;margin:18px auto 4px;max-width:560px;
+    border-radius:26px;padding:16px 18px;background:var(--card-soft);
+    border:1px solid var(--line-soft)}
+  .readyring{flex:none;width:72px;height:72px;position:relative}
+  .readyring svg{width:72px;height:72px;transform:rotate(-90deg)}
+  .readyring .track{fill:none;stroke:var(--line);stroke-width:8}
+  .readyring .fill{fill:none;stroke:var(--accent2);stroke-width:8;stroke-linecap:round;
+    stroke-dasharray:163.4;stroke-dashoffset:163.4;
+    transition:stroke-dashoffset .7s var(--ease),stroke .4s var(--ease)}
+  .readyring.full .fill{stroke:var(--ok)}
+  .readyring b{position:absolute;inset:0;display:grid;place-items:center;
+    font-size:17px;font-weight:800;color:var(--ink)}
+  .readybox h3{margin:0 0 4px;font-size:16px;font-weight:800;color:var(--ink)}
+  .readybox p{margin:0;font-size:13.5px;line-height:1.8;color:var(--muted);font-weight:550}
+  /* thumb-reach download bar */
+  #exportCard .sticky-actions{position:sticky;z-index:6;
+    bottom:max(10px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+    margin-top:14px;padding:8px;border-radius:999px;
+    background:rgba(255,254,250,.94);border:1px solid var(--line);
+    box-shadow:var(--shadow);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+  #exportCard .sticky-actions .btn{flex:1 1 auto;min-height:56px}
+  /* unified touch targets + instant press feedback */
+  .btn{min-height:52px}
+  .fam-btn,.camflip{min-height:var(--tap)}
+  .chip:active,.guide-tip:active,.spec>span:active{transform:scale(.96)}
+  a:focus-visible,summary:focus-visible,input[type=range]:focus-visible{
+    outline:3px solid rgba(188,90,18,.55);outline-offset:2px}
+  .card h2{font-size:20px}
+  .card .sub{font-size:14px}
+  @media (max-width:560px){
+    .hero{padding:20px 18px 18px}
+    .step{font-size:12px;gap:6px;padding-inline:4px}
+    .step .dot{width:24px;height:24px}
+    #nextHint{font-size:12.5px}
+    .readybox{padding:14px}
+    .drop{padding:28px 16px}
+    .btnrow .btn{flex:1 1 auto}
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation:none!important;transition-duration:.001s!important;
+      transition-delay:0s!important}
+    html{scroll-behavior:auto}
+    .check{opacity:1;transform:none;filter:none}
+    .motion-ready .reveal{opacity:1;transform:none;filter:none}
+    .hero h1{-webkit-text-fill-color:var(--ink)}
+    .hero h1 .gold{-webkit-text-fill-color:var(--accent)}
+    .hero h1 .gold::after{transform:scaleX(1)}
+    .hero-stars,.ripple{display:none}
+    #toast{transition:none}
+    .skel::after{display:none}
+    #scrollProgress{display:none}
+  }
+
+  /* ============ round 2: bottom nav, hero actions, dark warm theme,
+     capture tools (auto/timer/voice), guide, welcome ============ */
+  :root{--nav-h:70px}
+  body,.card,.hero,footer,.stepsbar,.chip,.step,.drop,.guide-tip,.check,
+  .metric,.manual label,.fam-card,.bottomnav{transition:background-color .45s var(--ease),border-color .45s var(--ease),color .45s var(--ease)}
+  .hero-tools{margin-inline-start:auto;display:flex;gap:8px;flex:none}
+  .icon-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 14px;
+    border-radius:999px;border:1px solid var(--line);background:var(--card-soft);
+    color:var(--ink);font-weight:750;font-size:13.5px;cursor:pointer;box-shadow:var(--shadow-soft);
+    transition:transform .18s var(--spring)}
+  .icon-btn:hover{transform:translateY(-1.5px)} .icon-btn:active{transform:scale(.95)}
+  .icon-btn svg{width:18px;height:18px;flex:none}
+  .hero-actions{display:grid;grid-template-columns:1.25fr 1fr;gap:11px;margin-top:18px}
+  .hero-act{min-height:62px;font-size:18px;border-radius:24px;padding:12px 16px}
+  .hero-act small{display:block;font-size:12.5px;font-weight:600;opacity:.88;margin-top:2px}
+  @media (max-width:560px){.hero-actions{grid-template-columns:1fr 1fr}.hero-act{font-size:16.5px;padding-inline:10px}
+    .brand{flex-wrap:wrap}.hero-tools{margin-inline-start:0}}
+  /* welcome / first-visit guide */
+  .welcome{border-radius:var(--radius);padding:20px 22px;margin-top:20px;position:relative;
+    background:linear-gradient(135deg,var(--select),var(--card-soft));
+    border:1px solid #ecd28a;box-shadow:var(--shadow-soft)}
+  .welcome h2{margin:0 0 6px;font-size:19px;font-weight:800;color:var(--ink)}
+  .welcome p{margin:0;color:var(--muted);font-size:14.5px;line-height:1.85;font-weight:550}
+  .welcome-steps{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+  .welcome-steps span{border-radius:999px;padding:8px 14px;font-size:13.5px;font-weight:750;
+    background:var(--card);border:1px solid var(--line);color:var(--ink)}
+  .welcome-steps b{color:var(--accent)}
+  /* guide / conditions */
+  .guide-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+  @media (max-width:560px){.guide-grid{grid-template-columns:1fr}}
+  .guide-tile{display:flex;gap:11px;align-items:flex-start;border-radius:22px;padding:14px 16px;
+    background:var(--card-soft);border:1px solid var(--line-soft);font-size:14.5px;line-height:1.8;font-weight:550;color:var(--ink)}
+  .guide-tile .gi{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
+    background:var(--ok-bg);color:var(--ok);font-weight:900;font-size:15px}
+  .guide-tile b{color:var(--accent-deep)}
+  /* bottom navigation (phones) */
+  .bottomnav{display:none}
+  @media (max-width:860px){
+    .bottomnav{display:flex;position:fixed;z-index:70;inset-inline:12px;
+      bottom:calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+      gap:6px;padding:6px;border-radius:28px;
+      background:rgba(255,254,250,.94);border:1px solid var(--line);
+      box-shadow:0 18px 44px rgba(122,72,20,.28);
+      backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+    .bottomnav button{flex:1 1 0;min-width:0;min-height:58px;border:0;border-radius:22px;
+      background:transparent;color:var(--muted);cursor:pointer;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+      font-size:13px;font-weight:800;transition:transform .25s var(--spring),background-color .3s var(--ease),color .3s var(--ease)}
+    .bottomnav button svg{width:23px;height:23px;transition:transform .25s var(--spring)}
+    .bottomnav button:active{transform:scale(.94)}
+    .bottomnav button.active{color:#fff;background:linear-gradient(135deg,var(--accent2),var(--accent-deep));
+      box-shadow:0 10px 24px rgba(188,90,18,.35);transform:translateY(-3px)}
+    .bottomnav button.active svg{transform:scale(1.14)}
+    body{padding-bottom:calc(var(--nav-h) + 34px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+    #guidedCard .sticky-actions,#reviewCard .sticky-actions,#exportCard .sticky-actions{
+      bottom:calc(var(--nav-h) + 22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+    #toast{bottom:calc(var(--nav-h) + 96px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  }
+  /* crop sliders + reset */
+  .crop-tools{display:grid;gap:4px;margin-top:6px;border-radius:24px;padding:14px 16px 10px;
+    background:var(--card-soft);border:1px solid var(--line-soft)}
+  .crop-tools .ctl label{font-size:13.5px}
+  /* capture tools: auto / timer / voice */
+  .capture-tools{margin:16px auto 0;max-width:560px;border-radius:26px;padding:16px;
+    background:var(--card-soft);border:1px solid var(--line-soft)}
+  .capture-tools h3{margin:0 0 4px;font-size:15.5px;font-weight:800;color:var(--ink)}
+  .capture-tools .note{margin:0 0 12px}
+  .tool-row{display:flex;flex-wrap:wrap;gap:8px}
+  .tool-btn{flex:1 1 140px;min-height:50px;border-radius:999px;padding:10px 14px;
+    border:1px solid var(--line);background:var(--card);color:var(--ink);
+    font-weight:800;font-size:14px;cursor:pointer;box-shadow:var(--shadow-soft);
+    transition:transform .18s var(--spring),background-color .3s var(--ease),color .3s var(--ease)}
+  .tool-btn:hover{transform:translateY(-1.5px)} .tool-btn:active{transform:scale(.96)}
+  .tool-btn[aria-pressed="true"]{color:#fff;border-color:var(--accent);
+    background:linear-gradient(135deg,var(--accent2),var(--accent-deep))}
+  .tool-btn[disabled]{opacity:.45;pointer-events:none}
+  .countdown{margin:14px auto 0;max-width:560px;text-align:center;border-radius:26px;
+    padding:14px 16px 16px;background:var(--select);border:1.5px solid var(--accent);
+    box-shadow:var(--shadow-soft)}
+  .countdown .num{font-size:58px;font-weight:900;line-height:1.05;color:var(--accent-deep)}
+  .countdown .lbl{font-size:14.5px;font-weight:800;color:var(--ink);margin:2px 0 10px}
+  .countbar{height:10px;border-radius:999px;overflow:hidden;background:var(--cream);border:1px solid var(--line)}
+  .countbar i{display:block;height:100%;width:100%;border-radius:999px;
+    background:linear-gradient(90deg,var(--accent-deep),var(--accent2))}
+  .countdown .btn{margin-top:12px;min-height:48px}
+  /* warm dark theme, follows the phone or the manual toggle */
+  html[data-theme="dark"]{color-scheme:dark;
+    --ink:#f7ead2;--muted:#d8b58a;--card:#2b1f15;--card-soft:#35261a;--cream:#3d2c1e;
+    --line:#5a4330;--line-soft:#493625;--accent:#f0a860;--accent2:#d97c2e;--accent-deep:#f4bc82;
+    --select:#4d3a17;--ok:#93d998;--ok-bg:#223d24;--warn:#f2c96b;--warn-bg:#4a3a16;
+    --bad:#ffab9e;--bad-bg:#4d211c;
+    --shadow:0 22px 48px rgba(0,0,0,.45),0 3px 12px rgba(0,0,0,.35);
+    --shadow-soft:0 10px 26px rgba(0,0,0,.4),0 2px 8px rgba(0,0,0,.3)}
+  html[data-theme="dark"] body{background:linear-gradient(180deg,#191009 0%,#21160d 45%,#140c06 100%)}
+  html[data-theme="dark"] .stepsbar,
+  html[data-theme="dark"] #guidedCard .sticky-actions,
+  html[data-theme="dark"] #reviewCard .sticky-actions,
+  html[data-theme="dark"] #exportCard .sticky-actions{background:rgba(43,31,21,.94)}
+  html[data-theme="dark"] .step{background:rgba(53,38,26,.96)}
+  html[data-theme="dark"] .step.done{color:#ffe1a8;border-color:#7a5c22}
+  html[data-theme="dark"] .btn-gold,
+  html[data-theme="dark"] .step.active,
+  html[data-theme="dark"] .fam-btn.primary,
+  html[data-theme="dark"] .tool-btn[aria-pressed="true"],
+  html[data-theme="dark"] .bottomnav button.active{
+    background:linear-gradient(135deg,#c8641a,#96480b);color:#fff}
+  html[data-theme="dark"] .btn-navy{background:linear-gradient(135deg,#8a5a33,#5b3a20)}
+  html[data-theme="dark"] .fam-name,html[data-theme="dark"] .fam-btn{background:#35261a;color:var(--ink)}
+  html[data-theme="dark"] .manual input{background:#35261a;border-color:#7a5c3a}
+  html[data-theme="dark"] .manual input:checked{background:#c8641a;border-color:#c8641a}
+  html[data-theme="dark"] .privacy,html[data-theme="dark"] .welcome{border-color:#7a5c22}
+  html[data-theme="dark"] .verdict.ok{color:#b9e7bc}
+  html[data-theme="dark"] .drop{border-color:#a97a4a}
+  html[data-theme="dark"] input[type=range]::-webkit-slider-thumb{background:#f7ead2;border-color:#7a5c3a}
+  html[data-theme="dark"] input[type=range]::-moz-range-thumb{background:#f7ead2;border-color:#7a5c3a}
+  html[data-theme="dark"] .bottomnav{background:rgba(43,31,21,.95);box-shadow:0 18px 44px rgba(0,0,0,.55)}
+  html[data-theme="dark"] .guide-visual{border-color:#7a5c3a}
+  html[data-theme="dark"] .fam-card.active{background:var(--select)}
+  html[data-theme="dark"] .hero h1{background:linear-gradient(100deg,var(--ink) 38%,#f0a860 50%,var(--ink) 62%);
+    background-size:220% 100%;-webkit-background-clip:text;background-clip:text}
+  @media print{.bottomnav,.welcome{display:none!important}}
+
+  /* ============ UI shapes layer (2026-12-29): Liquid Glass chrome,
+     springy toggles, rolling digits, bento cards. Warm identity kept;
+     glass only on floating controls, content stays opaque. ============ */
+  .uis-sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;
+    overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+  /* rolling digits */
+  .uis-roll{display:inline-flex;direction:ltr;unicode-bidi:isolate;
+    font-variant-numeric:tabular-nums;line-height:1}
+  .uis-digit{display:inline-block;width:.68em;height:1.08em;overflow:hidden;vertical-align:bottom}
+  .uis-col{display:flex;flex-direction:column;
+    transition:transform .65s cubic-bezier(.34,1.35,.64,1)}
+  .uis-col>span{height:1.08em;line-height:1.08;text-align:center}
+  .uis-static{display:inline-block}
+  /* bottom nav: liquid glass + sliding indicator */
+  @media (max-width:860px){
+    .bottomnav{background:rgba(255,250,240,.68);
+      backdrop-filter:blur(20px) saturate(1.7);-webkit-backdrop-filter:blur(20px) saturate(1.7);
+      border:1px solid rgba(255,255,255,.65);border-radius:32px;
+      box-shadow:0 20px 48px rgba(122,72,20,.30),inset 0 1px 0 rgba(255,255,255,.85),
+        inset 0 -1px 0 rgba(188,90,18,.14)}
+    .bottomnav button{position:relative;z-index:1}
+    .bottomnav button.active{background:transparent;box-shadow:none;transform:none;color:#fff}
+    html[data-theme="dark"] .bottomnav{background:rgba(43,31,21,.66);
+      border-color:rgba(255,220,180,.22);
+      box-shadow:0 20px 48px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,220,180,.25)}
+    html[data-theme="dark"] .bottomnav button.active{background:transparent}
+  }
+  .uis-nav-host{position:absolute;inset:0;pointer-events:none;z-index:0}
+  .uis-nav-ind{position:absolute;left:0;top:0;border-radius:24px;
+    background:linear-gradient(135deg,var(--accent2),var(--accent-deep));
+    box-shadow:0 10px 24px rgba(188,90,18,.38),inset 0 1px 0 rgba(255,255,255,.45);
+    transition:transform .55s cubic-bezier(.34,1.45,.64,1),width .55s cubic-bezier(.34,1.45,.64,1)}
+  /* floating camera controls: glass pill bar */
+  .camrow{width:fit-content;max-width:100%;margin-inline:auto;padding:10px 16px;
+    border-radius:999px;background:rgba(255,250,240,.72);
+    border:1px solid rgba(255,255,255,.65);
+    box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.85);
+    backdrop-filter:blur(16px) saturate(1.6);-webkit-backdrop-filter:blur(16px) saturate(1.6)}
+  html[data-theme="dark"] .camrow{background:rgba(43,31,21,.7);border-color:rgba(255,220,180,.22)}
+  #guidedCard .sticky-actions,#reviewCard .sticky-actions,#exportCard .sticky-actions{
+    background:rgba(255,250,240,.74);
+    backdrop-filter:blur(18px) saturate(1.7);-webkit-backdrop-filter:blur(18px) saturate(1.7);
+    border-color:rgba(255,255,255,.65);
+    box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.85)}
+  html[data-theme="dark"] #guidedCard .sticky-actions,
+  html[data-theme="dark"] #reviewCard .sticky-actions,
+  html[data-theme="dark"] #exportCard .sticky-actions{background:rgba(43,31,21,.72);
+    border-color:rgba(255,220,180,.22)}
+  .stepsbar{background:rgba(255,250,240,.72);
+    backdrop-filter:blur(18px) saturate(1.7);-webkit-backdrop-filter:blur(18px) saturate(1.7);
+    box-shadow:var(--shadow-soft),inset 0 1px 0 rgba(255,255,255,.85)}
+  html[data-theme="dark"] .stepsbar{background:rgba(43,31,21,.72)}
+  /* springy toggles (voice / auto-capture) */
+  #voiceBtn,#autoGuidedBtn,#autoCapBtn{position:relative;padding-inline-end:66px}
+  #voiceBtn::before,#autoGuidedBtn::before,#autoCapBtn::before{content:"";
+    position:absolute;inset-inline-end:12px;top:50%;transform:translateY(-50%);
+    width:46px;height:28px;border-radius:999px;background:var(--cream);
+    border:1px solid var(--line);box-shadow:inset 0 2px 6px rgba(122,72,20,.18);
+    transition:background-color .35s var(--ease)}
+  #voiceBtn::after,#autoGuidedBtn::after,#autoCapBtn::after{content:"";
+    position:absolute;inset-inline-end:34px;top:50%;transform:translateY(-50%);
+    width:22px;height:22px;border-radius:50%;background:#fff;
+    box-shadow:0 3px 8px rgba(61,35,20,.35),inset 0 1px 0 rgba(255,255,255,.9);
+    transition:inset-inline-end .5s cubic-bezier(.34,1.6,.64,1)}
+  #voiceBtn[aria-pressed="true"]::before,#autoGuidedBtn[aria-pressed="true"]::before,
+  #autoCapBtn[aria-pressed="true"]::before{background:var(--ok)}
+  #voiceBtn[aria-pressed="true"]::after,#autoGuidedBtn[aria-pressed="true"]::after,
+  #autoCapBtn[aria-pressed="true"]::after{inset-inline-end:14px}
+  #voiceBtn[disabled]::before,#autoGuidedBtn[disabled]::before,
+  #autoCapBtn[disabled]::before{opacity:.45}
+  /* readiness gauge: bigger, rolling % */
+  .readyring{width:96px;height:96px}
+  .readyring svg{width:96px;height:96px}
+  .uis-ready-num{position:absolute;inset:0;display:grid;place-items:center;
+    font-size:21px;font-weight:900;color:var(--ink)}
+  .readybox{border-radius:30px;box-shadow:var(--shadow-soft)}
+  /* metrics + results: bento cards */
+  .metric{border-radius:26px;box-shadow:var(--shadow-soft);padding:16px 8px 13px}
+  .uis-metric-num{display:block;font-size:min(20px,4.4vw);font-weight:800;color:var(--ink);line-height:1.25;white-space:nowrap;overflow:hidden}
+  .metric.ok .uis-metric-num{color:var(--ok)}
+  .metric.bad .uis-metric-num{color:var(--bad)}
+  .metric.warn .uis-metric-num{color:var(--warn)}
+  #mCrop .uis-metric-num{font-size:min(15px,3.15vw)}
+  .checks li,.manual label,.guide-tile{border-radius:26px;box-shadow:var(--shadow-soft)}
+  .capture-tools,.countdown{border-radius:30px;box-shadow:var(--shadow-soft)}
+  .uis-count-num{display:block;font-size:58px;font-weight:900;line-height:1.05;color:var(--accent-deep)}
+  /* file-size rolling chip replaces the static spec chip */
+  body.uis-on .spec>span:nth-child(4){display:none}
+  .uis-kb-row{display:flex;justify-content:center;margin-top:9px}
+  .uis-kb{display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;max-width:100%;line-height:1.7;border-radius:999px;padding:8px 15px;font-size:13.5px;font-weight:700;color:var(--ink);
+    background:var(--card-soft);border:1px solid var(--line);box-shadow:var(--shadow-soft);
+    animation:pop .4s var(--spring) both}
+  .uis-kb.ok{color:var(--ok);border-color:#b7d8ae;background:var(--ok-bg)}
+  /* hardening (2026-12-29): hiding keyed on rolling host presence, so an
+     app className rewrite can never unhide originals under rolling digits */
+  .metric:has(.uis-metric-num) .v,
+  #readyRing:has(.uis-ready-num) #readyPct,
+  .countdown:has(.uis-count-num) #countNum{position:absolute!important;width:1px;height:1px;
+    padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);
+    white-space:nowrap;border:0}
+  .spec>span span{padding:0;border:0;background:none;box-shadow:none;animation:none}
+  .metric .k .ltr,.chip .ltr{white-space:nowrap}
+  /* share/copy success flip */
+  #shareSiteBtn{transition:background-color .35s var(--ease),color .35s var(--ease),transform .3s var(--spring)}
+  #shareSiteBtn.uis-copied{background:var(--ok)!important;color:#fff!important;transform:scale(1.05)}
+  @media (prefers-reduced-motion: reduce){
+    .uis-col,.uis-nav-ind,#voiceBtn::after,#autoGuidedBtn::after,#autoCapBtn::after{
+      transition:none!important}
+  }
+
+
+  /* visual polish round (2026-12-30): same warm theme, clearer hierarchy */
+  .hero h1{line-height:1.35;letter-spacing:0}
+  .hero p{line-height:1.9}
+  .hero-actions{align-items:stretch}
+  #heroShootBtn{box-shadow:0 14px 30px rgba(188,90,18,.38)}
+  .hero-secondary{background:var(--card);color:var(--ink);border:1.5px solid var(--line);box-shadow:var(--shadow-soft)}
+  .hero-secondary small{color:var(--muted);opacity:1}
+  html[data-theme="dark"] .hero-secondary{background:#35261a;border-color:#5a4330;color:var(--ink)}
+  .chips .chip{font-weight:650;box-shadow:none}
+  .card{padding-block:26px}
+  .welcome{padding:22px}
+  .drop .big{color:var(--accent);display:flex;justify-content:center}
+  h2{letter-spacing:0}
+</style>
+</head>
+<body>
+<div id="scrollProgress" aria-hidden="true"></div>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="brand"><img src="data:image/webp;base64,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" alt="أيقونة التطبيق: نسر أمريكي بعلم الولايات المتحدة" width="58" height="58"><span class="ltr">Fix Ur Picture</span>
+      <div class="hero-tools">
+        <button class="icon-btn" id="themeBtn" type="button" aria-pressed="false" aria-label="التبديل للوضع الليلي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="tb-label">ليلي</span></button>
+        <button class="icon-btn" id="shareSiteBtn" type="button" aria-label="مشاركة الموقع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span>شارك</span></button>
+      </div></div>
+    <h1>جهّز صورتك لشروط <span class="gold">الهجرة العشوائية DV</span></h1>
+    <p>صوّر أو ارفع صورتك، أفحصها وأشرح نواقصها، ثم أقصّها من الأصل بالمقاس الرسمي <span class="ltr">600×600</span> — بلا أي تعديل يغيّر مظهرك.</p>
+    <div class="hero-actions">
+      <button class="btn btn-gold hero-act" id="heroShootBtn" type="button"><span>صوّر صورتك الآن<small>معاينة حية داخل الإطار البيضاوي</small></span></button>
+      <label class="btn hero-act hero-secondary" id="heroUploadBtn" for="fileInput" tabindex="0" role="button" data-file-label><span>ارفع صورة جاهزة<small>من مكتبة صور جوالك</small></span></label>
+    </div>
+    <div class="chips">
+      <span class="chip">المقاس <b class="ltr">600×600 px</b></span>
+      <span class="chip">الحجم <b class="ltr">≤ 240 KB</b></span>
+      <span class="chip">الصيغة <b class="ltr">JPEG</b></span>
+      <span class="chip">الرأس <b class="ltr">50–69%</b> من الارتفاع</span>
+      <span class="chip">خلفية <b>بيضاء صافية</b></span>
+    </div>
+  </header>
+
+  <div class="stepsbar">
+    <nav class="steps" id="steps" aria-label="خطوات العمل">
+      <div class="step" data-step="1"><span class="dot">1</span><span class="lbl">ارفع / صوّر</span></div>
+      <div class="step" data-step="2"><span class="dot">2</span><span class="lbl">افحص</span></div>
+      <div class="step" data-step="3"><span class="dot">3</span><span class="lbl">قصّ ونزّل</span></div>
+    </nav>
+    <p id="nextHint" aria-live="polite">ابدأ: صوّر بالتصوير الموجّه أو ارفع صورة من جهازك 👇</p>
+  </div>
+
+  <section class="welcome hidden" id="welcomeCard" aria-label="إرشاد أول زيارة">
+    <h2>أهلاً بك 🦅 ثلاث خطوات وصورتك جاهزة</h2>
+    <p>صوّر أو ارفع صورة أمام حائط أبيض، أفحصها لك وأشرح أي نقص، ثم أقصّها بالمقاس الرسمي. صورتك تبقى داخل متصفحك فقط.</p>
+    <div class="welcome-steps"><span><b>١</b> صوّر / ارفع</span><span><b>٢</b> افحص واضبط القص</span><span><b>٣</b> أكّد ونزّل <span class="ltr">600×600</span></span></div>
+    <button class="btn btn-gold" id="welcomeClose" type="button">فهمت، ابدأ ✅</button>
+  </section>
+
+  <!-- 1 upload -->
+  <section class="card" id="uploadCard">
+    <h2>١ — ارفع صورتك</h2>
+    <p class="sub">وجه كامل مواجه للكاميرا أمام خلفية بيضاء صافية. صورة منسوخة من هوية أو رخصة مرفوضة رسمياً.</p>
+    <div class="drop" id="drop">
+      <div class="big" aria-hidden="true"><svg viewBox="0 0 24 24" width="52" height="52" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg></div>
+      <p>اسحب صورتك هنا أو اخترها من جهازك</p>
+      <small>JPEG أو PNG — كل ما كانت أبعادها أكبر كان القص أنظف. الحد الأدنى العملي 600×600.</small>
+      <div class="btnrow">
+        <button class="btn btn-gold" id="guidedBtn" type="button">📸 تصوير موجّه بكاميرا الجوال</button>
+        <label class="btn btn-navy" id="pickBtn" for="fileInput" tabindex="0" role="button" data-file-label>📁 اختيار صورة من الجهاز</label>
+      </div>
+      <p class="note" id="captureNote" style="margin:14px auto 0;max-width:560px">«التصوير الموجّه» يعرض وجهك حيًا داخل الإطار البيضاوي هنا إن سمح المتصفح، أو يفتح كاميرا جوالك نفسها إن حُجبت الكاميرا المباشرة، ثم يفحص محاذاة صورتك فوراً وتعيد التصوير حتى تضبط.</p>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" class="file-input" tabindex="-1" aria-hidden="true">
+    <input type="file" id="guidedInput" accept="image/*" capture="user" class="file-input" tabindex="-1" aria-hidden="true">
+    <input type="file" id="guidedPickInput" accept="image/*" class="file-input" tabindex="-1" aria-hidden="true">
+    <div class="privacy"><span class="ic">🔒</span><div><b>خصوصيتك محفوظة:</b> كل معالجة الصورة تتم داخل متصفحك فقط (Canvas). صورتك لا تُرفع لأي خادم، ولا تُحفظ في أي مكان، وتختفي بإغلاق الصفحة.</div></div>
+  </section>
+
+  <!-- guided system-camera capture -->
+  <section class="card hidden" id="guidedCard">
+    <h2>📸 التصوير الموجّه بكاميرا الجوال</h2>
+    <p class="sub">ضع وجهك <b>حيًا داخل الإطار البيضاوي</b>، عينيك على الخط الأخضر وذقنك قرب خط الذقن، ثم «📸 التقط الصورة».</p>
+    <div class="active-banner hidden" id="guidedTargetLabel"></div>
+    <div class="camnotice hidden" id="guidedModelNote" role="status" aria-live="polite"><span id="guidedModelNoteText"></span><div class="btnrow hidden" id="guidedLiveRetryRow"><button class="btn btn-navy btn-small" id="guidedLiveRetryBtn" type="button">▶️ تشغيل المعاينة الحية هنا</button></div></div>
+    <div class="camtoolbar camtoolbar-guided">
+      <button class="camflip hidden" id="guidedFlipBtn" type="button" disabled aria-label="تبديل للكاميرا الخلفية">🔄 تبديل للكاميرا الخلفية</button>
+    </div>
+    <div class="guide-visual" id="guidedStage">
+      <video id="guidedVideo" playsinline webkit-playsinline muted autoplay></video>
+      <div class="sil-body" aria-hidden="true"></div><div class="sil-head" aria-hidden="true"></div>
+      <div class="vline" aria-hidden="true"></div><div class="oval" aria-hidden="true"></div>
+      <div class="gline top" aria-hidden="true"><span>أعلى الرأس</span></div>
+      <div class="gline eye" aria-hidden="true"><span>مستوى العينين</span></div>
+      <div class="gline chin" aria-hidden="true"><span>الذقن</span></div>
+    </div>
+    <div class="camhint" id="guidedHint" aria-live="polite">جارٍ تجهيز المعاينة…</div>
+    <div class="camchips hidden" id="guidedChips" aria-live="polite">
+      <span class="camchip" id="chipGCam">الكاميرا: الأمامية</span>
+      <span class="camchip" id="chipGAlign">المحاذاة: —</span>
+      <span class="camchip" id="chipGBg">الخلفية: —</span>
+      <span class="camchip" id="chipGLight">الإضاءة: —</span>
+    </div>
+    <div class="countdown hidden" id="guidedCountdown" role="timer" aria-live="polite">
+      <div class="num" id="countNum">3</div>
+      <div class="lbl" id="countLbl">التقاط بعد… جهّز نفسك</div>
+      <div class="countbar" aria-hidden="true"><i id="countBarFill"></i></div>
+      <button class="btn btn-ghost" id="countCancelBtn" type="button">✕ إلغاء العدّ</button>
+    </div>
+    <div class="capture-tools" id="captureTools">
+      <h3>أدوات الالتقاط</h3>
+      <p class="note" id="autoCapNote">الالتقاط التلقائي ينتظر استقرار المحاذاة والإضاءة والخلفية ثم يعدّ ثانيتين — أي حركة أو لمس للإطار يلغيه فوراً. المؤقّت مفيد خاصة مع الكاميرا الخلفية. الإرشاد الصوتي مطفأ حتى تشغّله.</p>
+      <div class="tool-row">
+        <button class="tool-btn" id="autoGuidedBtn" type="button" aria-pressed="false">🤖 الالتقاط التلقائي: إيقاف</button>
+        <button class="tool-btn" id="voiceBtn" type="button" aria-pressed="false">🔊 الإرشاد الصوتي: إيقاف</button>
+        <button class="tool-btn" type="button" data-timer="3">⏱️ مؤقّت ٣ ثوانٍ</button>
+        <button class="tool-btn" type="button" data-timer="5">⏱️ مؤقّت ٥ ثوانٍ</button>
+      </div>
+    </div>
+    <div class="btnrow sticky-actions">
+      <button class="btn btn-gold hidden" id="guidedCaptureBtn" type="button" disabled>📸 التقط الصورة</button>
+      <label class="btn btn-gold js-guided-picker" id="guidedShootBtn" for="guidedInput" tabindex="0" role="button" data-file-label>📸 افتح كاميرا الجوال الآن</label>
+      <button class="btn btn-ghost" id="guidedCancelBtn" type="button">إلغاء</button>
+    </div>
+    <div class="camnotice" role="note"><b>تنبيه الاتجاه:</b> معاينة الكاميرا الأمامية معكوسة كمرآة، والصورة المحفوظة بالاتجاه الحقيقي الصحيح لصورة DV. لذلك قد تبدو الجهات مختلفة عن المعاينة — هذا طبيعي، ولا تعكسها.</div>
+    <details class="fold"><summary>💡 نصائح تصوير سريعة</summary><div class="fold-body">
+    <div class="guide-tips">
+      <div class="guide-tip">🧱 <b>حائط أبيض صافي</b> خلفك.</div>
+      <div class="guide-tip">💡 <b>إضاءة متساوية</b> — واجه نافذة، بلا ظل على نصف الوجه.</div>
+      <div class="guide-tip">😐 <b>وجه مقابل</b> للكاميرا، تعبير محايد، بدون نظارة.</div>
+      <div class="guide-tip">📏 <b>مسافة ذراع</b> — رأسك وكتفاك مع هامش حول الرأس.</div>
+    </div></div></details>
+    <div class="guided-help hidden" role="status">
+      <b>إذا لم تفتح الكاميرا وبقيت الصفحة كما هي:</b> جرّب الزر التالي — يفتح قائمة الآيفون نفسها وفيها «التقاط صورة» و«مكتبة الصور». أو صوّر بتطبيق الكاميرا ثم اختر الصورة من هنا؛ فحص المحاذاة نفسه سيعمل عليها.
+      <div class="btnrow">
+        <label class="btn btn-navy js-guided-picker" for="guidedPickInput" tabindex="0" role="button" data-file-label>📷 اختيار أو التقاط صورة</label>
+      </div>
+    </div>
+    <p class="note" style="text-align:center">إن أغلقت الكاميرا دون تصوير، ارجع واضغط الزر من جديد — مكانك محفوظ. صورتك تُفحص داخل متصفحك فقط ولا تُرفع لأي خادم.</p>
+  </section>
+
+  <!-- guided capture instant review -->
+  <section class="card hidden" id="reviewCard">
+    <h2>🔍 فحص المحاذاة الفوري</h2>
+    <p class="sub" id="reviewSub">أفحص صورتك الآن…</p>
+    <div class="review-stage" id="reviewStage">
+      <img id="reviewImg" alt="الصورة الملتقطة للتو مع إطار المحاذاة">
+      <div class="scanline" aria-hidden="true"></div>
+      <div class="oval" aria-hidden="true"></div>
+      <div class="eye" aria-hidden="true"></div>
+    </div>
+    <div class="camnotice" role="note" style="margin:0 0 16px"><b>تنبيه الاتجاه:</b> معاينة الكاميرا الأمامية معكوسة كمرآة، والصورة المحفوظة بالاتجاه الحقيقي الصحيح لصورة DV. لذلك قد تبدو الجهات مختلفة عن المعاينة — هذا طبيعي، ولا تعكسها.</div>
+    <div class="verdict checking" id="reviewVerdict" aria-live="polite">جارٍ فحص حجم الرأس ومستوى العينين والتوسيط والخلفية والإضاءة والحدة…</div>
+    <ul class="checks" id="reviewChecks"></ul>
+    <div class="btnrow sticky-actions">
+      <button class="btn btn-gold hidden" id="reviewRetakeLiveBtn" type="button">🔁 إعادة تصوير بالمعاينة الحية</button>
+      <label class="btn btn-gold js-guided-picker" id="reviewRetakeBtn" for="guidedInput" tabindex="0" role="button" data-file-label aria-disabled="false">🔁 إعادة تصوير</label>
+      <button class="btn btn-ghost" id="reviewUseBtn" type="button">استخدامها رغم ذلك</button>
+      <button class="btn btn-ghost" id="reviewCancelBtn" type="button">إلغاء</button>
+    </div>
+    <div class="guided-help hidden" role="status">
+      <b>إذا لم تفتح الكاميرا عند إعادة التصوير:</b> جرّب الزر التالي — يفتح قائمة الآيفون نفسها وفيها «التقاط صورة» و«مكتبة الصور»، وسيُفحص ما تختاره بنفس فحص المحاذاة.
+      <div class="btnrow">
+        <label class="btn btn-navy js-guided-picker" for="guidedPickInput" tabindex="0" role="button" data-file-label>📷 اختيار أو التقاط صورة</label>
+      </div>
+    </div>
+    <p class="note" style="text-align:center">قارن وجهك في الصورة بالإطار البيضاوي والخط الأخضر لمستوى العينين. «استخدامها» يدخلها الفحص الكامل والقص الآمن <span class="ltr">600×600</span> كالمعتاد.</p>
+  </section>
+
+  <!-- live guided camera -->
+  <section class="card hidden" id="cameraCard">
+    <h2>📸 التصوير المباشر بالإطار التوجيهي</h2>
+    <p class="sub">وجهك داخل الإطار البيضاوي، عيناك على الخط الأخضر وذقنك قرب خط الذقن. زر التبديل أعلى المعاينة.</p>
+    <details class="fold"><summary>تفاصيل الكاميرا المباشرة والخصوصية</summary><div class="fold-body">
+    <p class="note">قف أمام حائط أبيض صافي بإضاءة متساوية. معاينة الأمامية معكوسة كمرآة، ومعاينة الخلفية غير معكوسة، والصورة الملتقطة تُحفظ بالاتجاه الصحيح في الحالتين. الخلفية أوضح عادةً إن صوّرك شخص آخر. كل شيء داخل متصفحك — لا يُرفع أي بث أو صورة لأي خادم. إن رفضت إذن الكاميرا، اسمح من إعدادات الموقع، أو استخدم «التصوير الموجّه بكاميرا الجوال» فهو يعمل دائماً.</p>
+    </div></details>
+    <div class="active-banner hidden" id="camTargetLabel"></div>
+    <div class="camtoolbar camtoolbar-live">
+      <button class="camflip" id="camFlipBtn" type="button" disabled
+        aria-label="تبديل للكاميرا الخلفية">🔄 تبديل للكاميرا الخلفية</button>
+    </div>
+    <div class="camstage" id="camStage">
+      <video id="camVideo" playsinline webkit-playsinline muted autoplay></video>
+      <div class="camguide" aria-hidden="true">
+        <div class="vline"></div>
+        <div class="oval"></div>
+        <div class="gline top"><span>أعلى الرأس</span></div>
+        <div class="gline eye"><span>مستوى العينين</span></div>
+        <div class="gline chin"><span>الذقن</span></div>
+      </div>
+    </div>
+    <div class="camhint" id="camHint" aria-live="polite">جارٍ فتح الكاميرا…</div>
+    <div class="camchips" aria-live="polite">
+      <span class="camchip" id="chipCam">الكاميرا: الأمامية</span>
+      <span class="camchip" id="chipAlign">المحاذاة: —</span>
+      <span class="camchip" id="chipBg">الخلفية: —</span>
+      <span class="camchip" id="chipLight">الإضاءة: —</span>
+    </div>
+    <div class="camerr hidden" id="camErr"></div>
+    <div class="camnotice hidden" id="camNotice" role="status" aria-live="polite"></div>
+    <div class="camrow">
+      <button class="btn btn-ghost" id="camCloseBtn" type="button">إغلاق الكاميرا</button>
+      <button class="shutter" id="shutterBtn" type="button" aria-label="التقاط الصورة" disabled></button>
+      <button class="btn btn-ghost" id="autoCapBtn" type="button" aria-pressed="false" disabled>الالتقاط التلقائي: إيقاف</button>
+    </div>
+    <p class="note" style="text-align:center">زر الالتقاط اليدوي يعمل دائماً. الالتقاط التلقائي اختياري ولا يعمل إلا عند ثبات المحاذاة الصحيحة ثوانيَ متتالية.</p>
+  </section>
+
+  <!-- family mode -->
+  <section class="card" id="familyCard">
+    <h2>👨‍👩‍👧 وضع العائلة</h2>
+    <p class="sub">بطاقة مستقلة لكل شخص: صورته وفحصه وقصّه وقائمة تأكيده الخاصة. الاسم أو الصفة اختيارية.</p>
+    <div class="fam-reminder">⚠️ <b>تذكير مهم:</b> كل شخص يحتاج صورة منفصلة حديثة خاصة به ملتقطة خلال آخر 6 أشهر. <b>لا يجوز استخدام نفس الصورة لشخصين</b>، ولا صورة سنة DV سابقة لأيٍّ منهم.</div>
+    <div class="fam-head" style="margin-top:16px">
+      <button class="btn btn-navy" id="addPersonBtn" type="button">➕ إضافة شخص</button>
+      <button class="btn btn-gold" id="downloadAllBtn" type="button" disabled>⬇️ تنزيل الكل (الجاهزون فقط) ZIP</button>
+    </div>
+    <div class="fam-summary" id="famSummary" aria-live="polite">لا أشخاص بعد في وضع العائلة.</div>
+    <div class="fam-empty" id="famEmpty">اضغط «إضافة شخص» للبدء — ستظهر بطاقة لكل فرد ترفع فيها صورته أو تصوّره بالتصوير الموجّه بكاميرا الجوال، ثم يمر بنفس الفحص والقص وقائمة التأكيد كاملاً وبشكل مستقل.</div>
+    <div class="fam-grid" id="famGrid"></div>
+    <details class="fold"><summary>🔒 الخصوصية وأسماء الملفات وتنزيل الكل</summary><div class="fold-body">
+    <p class="note">كل المعالجة داخل متصفحك فقط: صور العائلة لا تُرفع لأي خادم ولا تُحفظ في أي مكان، وتختفي بإغلاق الصفحة. أسماء الملفات افتراضياً آمنة ومرتبة مثل <span class="ltr">DV-Photo-1.jpg</span>، وتُضاف الصفة الاختيارية فقط إن كتبتها بنفسك. تنزيل الكل يشمل الجاهزين فقط (فحص سليم + قائمة تأكيد مكتملة) داخل ملف ZIP واحد.</p>
+    </div></details>
+    <input type="file" id="famFileInput" accept="image/*" class="file-input" tabindex="-1" aria-hidden="true">
+  </section>
+
+  <!-- 2+3 workspace -->
+  <section class="card hidden" id="workCard">
+    <h2>٢ — الفحص وضبط القص</h2>
+    <p class="sub" id="workSub">أفحص صورتك الآن…</p>
+    <div class="active-banner hidden" id="activeBanner"></div>
+    <div class="grid">
+      <div>
+        <div class="stage" id="stage">
+          <canvas id="editor"></canvas>
+          <div class="scanline"></div>
+          <div class="hint">اسحب الصورة لتحريكها • اسحب الخطوط الملوّنة لتحديد أعلى الرأس والذقن والعينين بدقة</div>
+        </div>
+        <div class="metrics">
+          <div class="metric" id="mHead"><div class="v">—</div><div class="k">حجم الرأس<br>المطلوب <span class="ltr">50–69%</span></div></div>
+          <div class="metric" id="mEye"><div class="v">—</div><div class="k">مستوى العينين من الأسفل<br>المطلوب <span class="ltr">56–69%</span></div></div>
+          <div class="metric" id="mCrop"><div class="v">—</div><div class="k">أبعاد منطقة القص<br>الأصلية بالبكسل</div></div>
+        </div>
+        <div class="controls">
+          <div class="ctl">
+            <label>تكبير / تصغير القص <span>قرّب حتى يملأ الرأس الإطار</span></label>
+            <input type="range" id="zoom" min="20" max="100" value="80" aria-label="تكبير القص">
+          </div>
+          <div class="crop-tools">
+            <div class="ctl">
+              <label>تحريك الصورة أفقياً <span id="panXVal">٥٠٪</span></label>
+              <input type="range" id="panX" min="0" max="100" value="50" aria-label="تحريك الصورة أفقياً داخل إطار القص">
+            </div>
+            <div class="ctl">
+              <label>تحريك الصورة عمودياً <span id="panYVal">٥٠٪</span></label>
+              <input type="range" id="panY" min="0" max="100" value="50" aria-label="تحريك الصورة عمودياً داخل إطار القص">
+            </div>
+            <p class="note" style="margin:2px 0 8px">أو اسحب الصورة بإصبعك داخل الإطار، وقرّب/بعّد بإصبعين (قرصة) للتكبير والتصغير.</p>
+          </div>
+          <div class="btnrow" style="justify-content:flex-start;margin-top:2px">
+            <button class="btn btn-gold" id="autoBtn" type="button">✨ ضبط تلقائي على الخطوط</button>
+            <button class="btn btn-ghost" id="resetCropBtn" type="button">↺ إعادة تعيين القص</button>
+            <button class="btn btn-ghost" id="recheckBtn" type="button">🔁 إعادة الفحص</button>
+            <button class="btn btn-ghost" id="newBtn" type="button">صورة أخرى</button>
+          </div>
+          <p class="note" id="faceNote"></p>
+        </div>
+      </div>
+      <div>
+        <ul class="checks" id="checks"></ul>
+        <div class="retake hidden" id="retake"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 before/after + export -->
+  <section class="card hidden" id="exportCard">
+    <h2>٣ — النتيجة بالمقاس الرسمي</h2>
+    <p class="sub">حرّك المنزلق لمقارنة صورتك الأصلية (قبل) بالنسخة المقصوصة الجاهزة للتقديم (بعد). النسخة النهائية قصّ من الأصل فقط — بلا تجميل وبلا تغيير خلفية.</p>
+    <div class="ba" id="ba">
+      <img id="baBefore" alt="الصورة الأصلية قبل القص">
+      <img id="baAfter" class="after" alt="الصورة بعد القص بالمقاس الرسمي">
+      <div class="bar"></div>
+      <span class="tag b">قبل</span><span class="tag a">بعد</span>
+      <input type="range" id="baRange" min="0" max="100" value="50" aria-label="منزلق مقارنة قبل وبعد">
+    </div>
+    <div class="readybox" id="readyBox" aria-live="polite">
+      <div class="readyring" id="readyRing">
+        <svg viewBox="0 0 72 72" aria-hidden="true"><circle class="track" cx="36" cy="36" r="26"></circle><circle class="fill" id="readyFill" cx="36" cy="36" r="26"></circle></svg>
+        <b id="readyPct">٠٪</b>
+      </div>
+      <div><h3 id="readyTitle">جاهزية التنزيل</h3><p id="readyText">ارفع صورة أولاً لقياس جاهزيتها.</p></div>
+    </div>
+    <div class="spec" id="spec" style="justify-content:center;margin-top:18px"></div>
+    <div class="btnrow sticky-actions">
+      <a class="btn btn-gold" id="downloadBtn" href="#" download="DV-Photo-600x600.jpg" style="flex:2 1 200px">⬇️ تنزيل الصورة الجاهزة <span class="ltr">DV-Photo-600x600.jpg</span></a>
+      <button class="btn btn-navy" id="sharePhotoBtn" type="button" style="flex:1 1 130px">↗️ مشاركة الصورة</button>
+    </div>
+    <p class="note" style="text-align:center" id="exportNote"></p>
+  </section>
+
+  <!-- 5 manual checklist -->
+  <section class="card hidden" id="finalCard">
+    <h2>٤ — فحص نهائي وتأكيدك اليدوي</h2>
+    <p class="sub">هذه الشروط لا يستطيع الموقع الجزم فيها وحده — أكّدها بنفسك قبل التقديم. القرار النهائي دائماً لموظف وزارة الخارجية.</p>
+    <div class="manual" id="manual">
+      <label><input type="checkbox"> الصورة ملتقطة خلال <b>آخر 6 أشهر</b> وتعكس شكلي الحالي.</label>
+      <label><input type="checkbox"> <b>بدون نظارة</b>، وتعبيري محايد وعيناي مفتوحتان ووجهي مواجه للكاميرا مباشرة.</label>
+      <label><input type="checkbox"> <b>بدون قبعة أو غطاء</b> يحجب الشعر (إلا غطاء ديني يومي مع وجه كامل وبلا ظل).</label>
+      <label><input type="checkbox"> ملابس يومية عادية — <b>بدون زي رسمي وبدون سماعات</b> أو أجهزة لاسلكية.</label>
+      <label><input type="checkbox"> الصورة <b>ليست منسوخة أو ممسوحة</b> من هوية أو رخصة أو أي مستند رسمي.</label>
+      <label><input type="checkbox"> <b>ليست صورة سنة DV سابقة</b> — إعادة استخدامها يجعلني غير مؤهل.</label>
+      <label><input type="checkbox"> لكل شخص مشمول في الطلب <b>صورة منفصلة حديثة</b> خاصة به.</label>
+    </div>
+    <div class="meter"><i id="meterFill"></i></div>
+    <div class="meterlbl" id="meterLbl">أكّد البنود أعلاه لقياس جاهزيتك.</div>
+    <p class="note">يُحفظ تقدّم تأكيدك على هذا الجهاز فقط لتكمل لاحقاً — صورتك نفسها لا تُحفظ أبداً.</p>
+    <div class="print-box">
+      <h3>🖨️ ورقة طباعة للمقابلة</h3>
+      <p>عند الفوز لاحقاً ستحتاج صورتين مطبوعتين <span class="ltr">2×2</span> بوصة (<span class="ltr">51×51</span> مم) للمقابلة. هذا الزر يولّد ورقة <span class="ltr">A4</span> جاهزة للطباعة (PDF) فيها نسختان متطابقتان من صورتك النهائية الآمنة نفسها بالمقاس الصحيح بالضبط، مع خطوط قص ومسطرة تحقق. التقديم الإلكتروني نفسه يستخدم ملف <span class="ltr">JPEG 600×600 ≤ 240 KB</span> الذي نزّلته في الأعلى — الورقة للمقابلة فقط.</p>
+      <button class="btn btn-navy" id="printSheetBtn" type="button" disabled>🖨️ توليد ورقة طباعة للمقابلة (PDF)</button>
+      <div class="print-hint" id="printHint">تُفعَّل الورقة بعد إخراج النسخة النهائية وتأكيد بنود القائمة السبعة كلها.</div>
+    </div>
+  </section>
+
+  <!-- interview print sheet preview -->
+  <section class="card hidden" id="printCard">
+    <h2>🖨️ ورقة الطباعة جاهزة</h2>
+    <p class="sub" id="printSub">ورقة A4 فيها نسختان متطابقتان من الصورة النهائية الآمنة، كل نسخة 2×2 بوصة (51×51 مم) بالضبط عند الطباعة الصحيحة.</p>
+    <div class="print-preview"><img id="printPreview" alt="معاينة ورقة طباعة المقابلة A4 بنسختين 51×51 مم"></div>
+    <details class="fold"><summary>خطوات الطباعة والقص بالتفصيل</summary><div class="fold-body">
+    <ol class="print-steps">
+      <li>نزّل ملف PDF ثم اطبعه على ورق <span class="ltr">A4</span> بمقياس <b>100٪ (الحجم الفعلي)</b> — أوقف خيار «ملاءمة للصفحة» أو أي تصغير/تكبير تلقائي.</li>
+      <li>بعد الطباعة <b>قِس كل نسخة بالمسطرة</b>: يجب أن تكون <span class="ltr">51×51</span> مم بالضبط (قارن أيضاً بشريط التحقق المطبوع أسفل النسختين) قبل القص.</li>
+      <li>قصّ على خطوط القص الخفيفة حول كل نسخة بحذر.</li>
+      <li>هذه النسخ المطبوعة <b>للمقابلة لاحقاً عند الفوز</b> فقط — التقديم الإلكتروني يستخدم ملف <span class="ltr">JPEG 600×600 ≤ 240 KB</span> نفسه.</li>
+    </ol></div></details>
+    <div class="btnrow">
+      <a class="btn btn-gold" id="printDownload" href="#" download="DV-Print-Sheet-A4.pdf">⬇️ تنزيل ورقة الطباعة PDF</a>
+    </div>
+    <p class="note" style="text-align:center">كل التوليد داخل متصفحك — صورتك لا تُرفع لأي خادم. إن عدّلت القص أو غيّرت الصورة بعد توليد الورقة، ولّدها من جديد حتى تطابق نسختك النهائية.</p>
+  </section>
+
+  <!-- experimental -->
+  <section class="card exp hidden" id="expCard">
+    <h2>🧪 معاينة تجريبية بخلفية بيضاء</h2>
+    <p class="sub">هذه المعاينة لترى <b>الشكل المطلوب فقط</b> قبل إعادة التصوير أمام حائط أبيض. وزارة الخارجية تمنع التعديل الرقمي الذي يغيّر المظهر، لذلك <b>لا يوجد زر تنزيل أو حفظ لهذه المعاينة إطلاقاً</b> — التنزيل دائماً للنسخة الآمنة المقصوصة من صورتك الأصلية. العزل هنا تقريب لوني بسيط داخل متصفحك وقد يخطئ عند حواف الشعر والملابس الفاتحة.</p>
+    <div class="btnrow" style="justify-content:flex-start;margin-top:0">
+      <button class="btn btn-ghost" id="expBtn" type="button">👁️ توليد المعاينة التجريبية</button>
+    </div>
+    <div class="expframe hidden" id="expFrame">
+      <img id="expImg" alt="معاينة تجريبية بخلفية بيضاء — لا تستخدم للتقديم" draggable="false">
+      <div class="expbanner">⚠️ معاينة تجريبية — لا تستخدمها للتقديم</div>
+      <div class="expbanner2">الحل الصحيح: أعد التصوير أمام حائط أبيض صافي</div>
+    </div>
+  </section>
+
+  <section class="card" id="guideCard">
+    <h2>📖 الدليل والشروط السريعة</h2>
+    <p class="sub">أهم شروط صورة الهجرة العشوائية DV باختصار — راجعها قبل التصوير وتوفّر على نفسك إعادة التصوير.</p>
+    <div class="guide-grid">
+      <div class="guide-tile"><span class="gi">✓</span><div><b>خلفية بيضاء صافية</b> — حائط أبيض أو أوف-وايت بلا عناصر أو ظلال خلفك.</div></div>
+      <div class="guide-tile"><span class="gi">✓</span><div><b>وجه مواجه للكاميرا</b> — تعبير محايد، عينان مفتوحتان، وبدون نظارة.</div></div>
+      <div class="guide-tile"><span class="gi">✓</span><div><b>حديثة خلال ٦ أشهر</b> — وليست صورة سنة DV سابقة ولا منسوخة من هوية.</div></div>
+      <div class="guide-tile"><span class="gi">✓</span><div><b>الرأس ٥٠–٦٩٪</b> من ارتفاع الصورة، والعينان عند ٥٦–٦٩٪ من الأسفل.</div></div>
+      <div class="guide-tile"><span class="gi">✓</span><div><b>المقاس الرسمي</b> — <span class="ltr">JPEG 600×600</span> وبحجم <span class="ltr">240 KB</span> أو أقل، وهو ما يخرجه الموقع لك.</div></div>
+      <div class="guide-tile"><span class="gi">✓</span><div><b>لكل شخص صورته</b> — صورة منفصلة حديثة لكل فرد، ولا تُستخدم نفس الصورة لشخصين.</div></div>
+    </div>
+    <p class="note" style="margin-top:14px">بدون قبعة أو غطاء يحجب الشعر (إلا غطاء ديني يومي مع وجه كامل وبلا ظل)، وملابس يومية عادية بدون زي رسمي أو سماعات. التعليمات الرسمية الكاملة لسنة التسجيل على موقع وزارة الخارجية الأمريكية <span class="ltr">travel.state.gov</span>.</p>
+  </section>
+
+  <footer>
+    <b>تنبيه أخير:</b> هذا الموقع يساعدك على الفحص والضبط والقص بالمقاس الرسمي، ولا يضمن قبول الصورة أو الطلب. راجع دائماً تعليمات DV الرسمية لسنة التسجيل على موقع وزارة الخارجية الأمريكية <span class="ltr">travel.state.gov</span> قبل التقديم، فالشروط قد تتغير من سنة لأخرى.
+  </footer>
+</div>
+
+<nav class="bottomnav" aria-label="التنقل الرئيسي">
+  <button type="button" data-target="uploadCard" class="active" aria-current="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>الصورة</span></button>
+  <button type="button" data-target="familyCard" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>العائلة</span></button>
+  <button type="button" data-target="guideCard" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>الدليل</span></button>
+</nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+var state={img:null,url:null,file:null,W:0,H:0,crop:{cx:0,cy:0,size:0},
+  mark:{top:0,chin:0,eye:0,faceX:0},faceFound:false,analysis:null,exportURL:null,exportKB:0,
+  exportBlob:null,exportOk:false};
+
+/* ---------- live in-page camera availability ----------
+   Inside an embedded frame (the Muse app / share page) or when the
+   permissions policy disallows the camera, getUserMedia can never reach
+   the user — the page cannot bypass the parent frame's block. In that
+   case the live camera is not offered at all: no black preview, no
+   instructions, no error. Guided capture with the phone's own camera
+   app is the only capture path shown. The live camera stays available
+   only at the top level with the camera feature actually allowed. */
+function liveCameraIsBlocked(){
+  try{if(window.self!==window.top)return true}catch(e){return true}
+  try{
+    var policy=document.permissionsPolicy||document.featurePolicy;
+    if(policy&&typeof policy.allowsFeature==="function"&&
+       !policy.allowsFeature("camera"))return true;
+  }catch(e){return true}
+  if(window.isSecureContext===false)return true;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return true;
+  return false;
+}
+var liveCameraBlocked=liveCameraIsBlocked();
+if(liveCameraBlocked){
+  $("cameraCard").classList.add("hidden");
+}
+
+
+/* ---------- motion: scroll reveal, card entrances, celebration ----------
+   Transform/opacity only, no libraries. Content is visible by default;
+   the hidden reveal state is added by JS only when IntersectionObserver
+   exists and the user has not asked for reduced motion. */
+var reducedMotion=false;
+try{reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)").matches}catch(e){}
+function animateIn(el){
+  if(!el||reducedMotion)return;
+  el.classList.remove("reveal","in","card-pop");
+  el.style.animationDelay="";el.style.transform="";
+  void el.offsetWidth;el.classList.add("card-pop");
+  /* drop the entrance class when it finishes so no transform can
+     linger and shift the card sideways afterwards */
+  el.addEventListener("animationend",function done(e){
+    if(e.target!==el)return;
+    el.removeEventListener("animationend",done);
+    el.classList.remove("card-pop");el.style.transform="";
+  });
+}
+function celebrate(el){
+  try{if(navigator.vibrate)navigator.vibrate([30,40,30])}catch(e){}
+  if(!el||reducedMotion)return;
+  var colors=["#b3261e","#27407c","#c8641a","#e9b949","#ffffff","#4cc38a"];
+  var box=document.createElement("span");box.className="celebrate-stars";
+  box.setAttribute("aria-hidden","true");
+  for(var i=0;i<30;i++){
+    var st=document.createElement("span");
+    st.textContent=i%3===2?"\u25CF":"\u2605";
+    var ang=(i/30)*Math.PI*2+((i*29)%17)*0.02,dist=85+((i*53)%105);
+    st.style.setProperty("--x",Math.round(Math.cos(ang)*dist)+"px");
+    st.style.setProperty("--y",Math.round(Math.sin(ang)*dist*0.66-22)+"px");
+    st.style.color=colors[i%colors.length];
+    st.style.fontSize=(13+((i*7)%15))+"px";
+    st.style.animationDelay=((i%5)*40)+"ms";
+    st.style.animationDuration=(1050+((i*31)%450))+"ms";
+    box.appendChild(st);
+  }
+  el.appendChild(box);
+  setTimeout(function(){box.remove()},1750);
+}
+/* toast: short success/error feedback, never blocks the tap */
+var toastTimer=null;
+function showToast(msg,kind){
+  var t=$("toast");if(!t)return;
+  t.textContent=msg;t.className="show"+(kind?" "+kind:"");
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(function(){t.classList.remove("show")},3400);
+}
+function skeletonRows(n){
+  var h="";for(var i=0;i<(n||3);i++)
+    h+='<li class="skel" aria-hidden="true"><i class="short"></i><i></i></li>';
+  return h;
+}
+/* floating flag stars inside the hero */
+(function heroStars(){
+  if(reducedMotion)return;
+  var hero=document.querySelector(".hero");if(!hero)return;
+  var colors=["#b3261e","#27407c","#c8641a","#e9b949"];
+  var box=document.createElement("div");box.className="hero-stars";
+  box.setAttribute("aria-hidden","true");
+  for(var i=0;i<17;i++){
+    var s=document.createElement("span");s.textContent="\u2605";
+    s.style.left=((i*37.7)%96+1)+"%";
+    s.style.top=((i*53.3)%88+3)+"%";
+    s.style.fontSize=(7+((i*7)%9))+"px";
+    s.style.color=colors[i%colors.length];
+    s.style.opacity="0.5";
+    s.style.animationDuration=(4.2+((i*13)%36)/10)+"s";
+    s.style.animationDelay=(-((i*17)%50)/10)+"s";
+    box.appendChild(s);
+  }
+  hero.insertBefore(box,hero.firstChild);
+})();
+/* touch ripple on buttons (visual only, never blocks the tap) */
+document.addEventListener("pointerdown",function(e){
+  if(reducedMotion)return;
+  var t=e.target.closest?e.target.closest(".btn,.fam-btn,.camflip"):null;
+  if(!t||t.disabled)return;
+  var r=t.getBoundingClientRect(),d=Math.max(r.width,r.height)*2.1;
+  var rip=document.createElement("span");rip.className="ripple";
+  rip.setAttribute("aria-hidden","true");
+  rip.style.width=rip.style.height=d+"px";
+  rip.style.left=(e.clientX-r.left)+"px";
+  rip.style.top=(e.clientY-r.top)+"px";
+  t.appendChild(rip);
+  setTimeout(function(){rip.remove()},650);
+},{passive:true});
+/* gentle 3D tilt: follows the mouse on hover devices, and on touch a
+   brief tilt toward the finger that springs back on release. Passive
+   listeners only — scrolling is never intercepted, and taps on actual
+   controls are left completely alone. */
+(function initTilt(){
+  if(reducedMotion)return;
+  var touchCard=null,touchTimer=null;
+  document.addEventListener("pointerdown",function(e){
+    if(e.pointerType!=="touch")return;
+    if(e.target.closest&&e.target.closest("button,label,input,a,select,textarea"))return;
+    var t=e.target.closest?e.target.closest(".card,.hero,.fam-card"):null;
+    if(!t||t.classList.contains("hidden"))return;
+    var r=t.getBoundingClientRect();if(!r.width||!r.height)return;
+    var px=(e.clientX-r.left)/r.width-0.5,py=(e.clientY-r.top)/r.height-0.5;
+    touchCard=t;t.classList.add("tilting");
+    t.style.transform="perspective(950px) rotateX("+(-py*1.6).toFixed(2)+"deg) rotateY("+(px*1.6).toFixed(2)+"deg) scale(.992)";
+  },{passive:true});
+  function touchRelease(){
+    if(!touchCard)return;
+    var t=touchCard;touchCard=null;
+    clearTimeout(touchTimer);
+    touchTimer=setTimeout(function(){t.classList.remove("tilting");t.style.transform=""},140);
+  }
+  document.addEventListener("pointerup",touchRelease,{passive:true});
+  document.addEventListener("pointercancel",touchRelease,{passive:true});
+  /* scrolling clears any touch tilt at once: a tilted full-width card
+     must never widen the page or leave it panned sideways */
+  window.addEventListener("scroll",function(){
+    if(!touchCard)return;
+    touchCard.classList.remove("tilting");touchCard.style.transform="";
+    touchCard=null;
+  },{passive:true});
+  var fine=false;
+  try{fine=window.matchMedia("(hover:hover) and (pointer:fine)").matches}catch(e){}
+  if(!fine)return;
+  var current=null;
+  document.addEventListener("pointermove",function(e){
+    if(e.pointerType!=="mouse")return;
+    var t=e.target.closest?e.target.closest(".card,.hero,.fam-card"):null;
+    if(current&&current!==t){current.classList.remove("tilting");current.style.transform="";current=null}
+    if(!t||t.classList.contains("hidden"))return;
+    var r=t.getBoundingClientRect();
+    if(!r.width||!r.height)return;
+    var px=(e.clientX-r.left)/r.width-0.5,py=(e.clientY-r.top)/r.height-0.5;
+    current=t;t.classList.add("tilting");
+    t.style.transform="perspective(950px) rotateX("+(-py*2.4).toFixed(2)+"deg) rotateY("+(px*2.4).toFixed(2)+"deg) translateY(-2px) scale(.997)";
+  },{passive:true});
+  document.addEventListener("pointerout",function(e){
+    if(current&&!(e.relatedTarget&&current.contains(e.relatedTarget))){
+      current.classList.remove("tilting");current.style.transform="";current=null;
+    }
+  },{passive:true});
+})();
+(function initReveal(){
+  if(reducedMotion||!("IntersectionObserver" in window))return;
+  document.documentElement.classList.add("motion-ready");
+  var io=new IntersectionObserver(function(entries){
+    entries.forEach(function(en){
+      if(!en.isIntersecting)return;
+      en.target.classList.add("in");
+      io.unobserve(en.target);
+      setTimeout(function(){
+        en.target.style.animationDelay="";
+        en.target.classList.remove("reveal","in");
+        en.target.style.transform="";
+      },1500);
+    });
+  },{threshold:0.01,rootMargin:"0px 0px 150px 0px"});
+  document.querySelectorAll(".card,footer").forEach(function(el,i){
+    el.classList.add("reveal");
+    el.style.animationDelay=((i%3)*90)+"ms";
+    io.observe(el);
+  });
+})();
+(function initScrollProgress(){
+  var bar=$("scrollProgress");if(!bar||reducedMotion)return;
+  var ticking=false;
+  function update(){
+    ticking=false;
+    var max=document.documentElement.scrollHeight-window.innerHeight;
+    var p=max>0?Math.min(1,Math.max(0,window.scrollY/max)):0;
+    bar.style.transform="scaleX("+p+")";
+  }
+  function queue(){if(!ticking){ticking=true;requestAnimationFrame(update)}}
+  window.addEventListener("scroll",queue,{passive:true});
+  window.addEventListener("resize",queue);
+  update();
+})();
+
+/* ---------- steps ---------- */
+var NEXT_HINTS={1:"ابدأ: صوّر بالتصوير الموجّه أو ارفع صورة من جهازك 👇",
+  2:"جارٍ فحص صورتك… لحظات 🔍",
+  3:"اضبط القص بالسحب والخطوط، ثم راجع النتيجة أسفل ✂️",
+  4:"النتيجة جاهزة — أكّد قائمة الفحص النهائي ثم نزّل ✅",
+  5:"تم! صورتك جاهزة للتنزيل والتقديم 🎉"};
+var internalStep=1;
+function setStep(n){
+  internalStep=n;
+  var stage=n<=1?1:(n===2?2:3);
+  document.querySelectorAll(".step").forEach(function(s){
+    var i=+s.dataset.step;
+    s.classList.toggle("done",i<stage);
+    s.classList.toggle("active",i===stage);
+    s.querySelector(".dot").textContent=i<stage?"✓":i;
+  });
+  var nav=$("steps");
+  if(nav)nav.style.setProperty("--p",stage===1?0:(stage===2?0.5:1));
+  var hint=$("nextHint");
+  if(hint&&NEXT_HINTS[n])hint.textContent=NEXT_HINTS[n];
+}
+setStep(1);
+
+/* ---------- upload ---------- */
+var drop=$("drop"),fileInput=$("fileInput");
+fileInput.addEventListener("change",function(){
+  var f=fileInput.files&&fileInput.files[0];fileInput.value="";
+  if(f)loadFile(f);
+});
+/* Labels open their file input natively on tap (the reliable iOS Safari
+   path); this only adds keyboard activation for desktop use. */
+document.querySelectorAll("[data-file-label]").forEach(function(lbl){
+  lbl.addEventListener("keydown",function(ev){
+    if(ev.key!=="Enter"&&ev.key!==" ")return;
+    if(lbl.getAttribute("aria-disabled")==="true")return;
+    ev.preventDefault();lbl.click();
+  });
+});
+["dragenter","dragover"].forEach(function(e){drop.addEventListener(e,function(ev){ev.preventDefault();drop.classList.add("over")})});
+["dragleave","drop"].forEach(function(e){drop.addEventListener(e,function(ev){ev.preventDefault();drop.classList.remove("over")})});
+drop.addEventListener("drop",function(ev){
+  var f=ev.dataTransfer&&ev.dataTransfer.files&&ev.dataTransfer.files[0];
+  if(f)loadFile(f);
+});
+$("newBtn").addEventListener("click",function(){
+  if(activeId){pendingFileTarget=activeId;$("famFileInput").click();return}
+  $("uploadCard").scrollIntoView({behavior:"smooth"});
+  fileInput.click();
+});
+
+function loadFile(file,targetId){
+  if(!/^image\//.test(file.type)){alert2("اختر ملف صورة من فضلك (JPEG أو PNG).");return}
+  var person=targetId?findPerson(targetId):null;
+  if(activeId&&activeId!==targetId)saveActive();
+  /* revoke only URLs no other family card still owns */
+  function ownedByOther(url){
+    return family.some(function(o){return o!==person&&(o.url===url||o.exportURL===url)});
+  }
+  if(person&&person.url&&!ownedByOther(person.url))URL.revokeObjectURL(person.url);
+  if(person&&person.exportURL&&!ownedByOther(person.exportURL))URL.revokeObjectURL(person.exportURL);
+  if(state.url&&state.url!==(person&&person.url)&&!ownedByOther(state.url))URL.revokeObjectURL(state.url);
+  if(state.exportURL&&state.exportURL!==(person&&person.exportURL)&&!ownedByOther(state.exportURL))URL.revokeObjectURL(state.exportURL);
+  activeId=person?person.id:null;
+  state.file=file;state.url=URL.createObjectURL(file);state.faceFound=false;
+  state.exportBlob=null;state.exportOk=false;state.exportURL=null;state.analysis=null;
+  resetChecklist(!!targetId);
+  var img=new Image();
+  img.onload=function(){
+    state.img=img;state.W=img.naturalWidth;state.H=img.naturalHeight;
+    initCrop();updateActiveBanner();showWork();saveActive();runScan();
+  };
+  img.onerror=function(){alert2("تعذّرت قراءة هذه الصورة. جرّب صورة أخرى بصيغة JPEG أو PNG.")};
+  img.src=state.url;
+}
+function alert2(msg){showToast("⚠️ "+msg,"bad")}
+
+function initCrop(){
+  var s=Math.min(state.W,state.H)*0.92;
+  state.crop={cx:state.W/2,cy:state.H/2,size:s};
+  /* default markers: assume head occupies middle-upper area */
+  state.mark={top:state.crop.cy-s*0.30,chin:state.crop.cy+s*0.30,
+              eye:state.crop.cy-s*0.12,faceX:state.W/2};
+  syncZoom();
+}
+function showWork(){
+  ["workCard","exportCard","finalCard","expCard"].forEach(function(id){$(id).classList.remove("hidden")});
+  animateIn($("workCard"));
+  $("baBefore").src=state.url;
+  $("expFrame").classList.add("hidden");
+  $("printCard").classList.add("hidden");
+  drawEditor();
+  $("workCard").scrollIntoView({behavior:"smooth"});
+}
+
+/* ---------- analysis ---------- */
+function analyze(){return analyzeImage(state.img,state.W,state.H)}
+function analyzeImage(img,W,H){
+  var max=360,scale=Math.min(1,max/Math.max(W,H));
+  var w=Math.max(2,Math.round(W*scale)),h=Math.max(2,Math.round(H*scale));
+  var c=document.createElement("canvas");c.width=w;c.height=h;
+  var ctx=c.getContext("2d",{willReadFrequently:true});
+  ctx.drawImage(img,0,0,w,h);
+  var d=ctx.getImageData(0,0,w,h).data;
+  var edgeN=0,whiteN=0,er=0,eg=0,eb=0,sum=0,sum2=0,n=w*h;
+  var gray=new Float32Array(n);
+  for(var y=0;y<h;y++)for(var x=0;x<w;x++){
+    var i=(y*w+x)*4,r=d[i],g=d[i+1],b=d[i+2];
+    var lum=0.299*r+0.587*g+0.114*b;gray[y*w+x]=lum;sum+=lum;sum2+=lum*lum;
+    /* background = top band + upper sides; bottom band is shoulders/clothing */
+    var edge=(y<h*0.06||((x<w*0.06||x>w*0.94)&&y<h*0.75));
+    if(edge){edgeN++;er+=r;eg+=g;eb+=b;
+      var mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+      if(mn>232&&(mx-mn)<18)whiteN++;}
+  }
+  var mean=sum/n,contrast=Math.sqrt(Math.max(0,sum2/n-mean*mean));
+  /* Laplacian variance = sharpness */
+  var lap=0,lap2=0,ln=0;
+  for(var y2=1;y2<h-1;y2++)for(var x2=1;x2<w-1;x2++){
+    var v=4*gray[y2*w+x2]-gray[y2*w+x2-1]-gray[y2*w+x2+1]-gray[(y2-1)*w+x2]-gray[(y2+1)*w+x2];
+    lap+=v;lap2+=v*v;ln++;
+  }
+  var sharp=ln?lap2/ln-(lap/ln)*(lap/ln):0;
+  var fp=0;for(var fi=0;fi<n;fi+=97){fp=((fp*31)+Math.round(gray[fi]))>>>0}
+  return{whitePct:edgeN?whiteN/edgeN*100:0,
+    edgeRGB:[er/edgeN,eg/edgeN,eb/edgeN],brightness:mean,contrast:contrast,sharpness:sharp,
+    fingerprint:W+"x"+H+":"+fp};
+}
+
+function fmtKB(bytes){return bytes>=1048576?(bytes/1048576).toFixed(2)+" MB":Math.round(bytes/1024)+" KB"}
+
+function buildChecks(){
+  var a=state.analysis,W=state.W,H=state.H,file=state.file;
+  var headPct=(state.mark.chin-state.mark.top)/state.crop.size*100;
+  var eyePct=(state.crop.cy+state.crop.size/2-state.mark.eye)/state.crop.size*100;
+  var centerOff=Math.abs(state.mark.faceX-state.crop.cx)/state.crop.size*100;
+  var headClipped=state.mark.top<=state.crop.cy-state.crop.size/2+2||
+                  state.mark.chin>=state.crop.cy+state.crop.size/2-2||
+                  state.mark.top<2||state.mark.chin>H-2;
+  var list=[];
+  /* dimensions */
+  if(Math.min(W,H)>=900)list.push(["ok","أبعاد الصورة ممتازة",W+"×"+H+" بكسل — تكفي لقص نظيف بمقاس 600×600 دون تكبير."]);
+  else if(Math.min(W,H)>=600)list.push(["ok","أبعاد الصورة كافية",W+"×"+H+" بكسل — تصلح للقص بالمقاس الرسمي، وكلما كبرت الصورة كان أفضل."]);
+  else if(Math.min(W,H)>=400)list.push(["warn","أبعاد الصورة صغيرة نسبياً",W+"×"+H+" بكسل — ستُكبَّر للوصول إلى 600×600 وقد تظهر ضبابية. الأفضل صورة أكبر."]);
+  else list.push(["bad","أبعاد الصورة صغيرة جداً",W+"×"+H+" بكسل — أقل بكثير من 600×600. أعد التصوير بكاميرا الجوال بدقة كاملة."]);
+  /* file */
+  var isJpeg=/jpe?g/i.test(file.type);
+  list.push([file.size<=240*1024&&isJpeg?"ok":"warn","حجم الملف وصيغته",
+    "ملفك الأصلي "+fmtKB(file.size)+" ("+(file.type||"غير معروف")+"). لا مشكلة: النسخة النهائية ستكون JPEG بمقاس 600×600 وحجم 240 KB أو أقل تلقائياً."]);
+  /* background */
+  if(a.whitePct>=75)list.push(["ok","الخلفية بيضاء صافية","حوالي "+Math.round(a.whitePct)+"٪ من بكسلات أطراف الصورة بيضاء/أوف-وايت — مطابقة للشرط."]);
+  else if(a.whitePct>=55)list.push(["warn","الخلفية ليست صافية تماماً","حوالي "+Math.round(a.whitePct)+"٪ فقط من الأطراف بيضاء — قد توجد ظلال أو عناصر خلفك. الأضمن إعادة التصوير أمام حائط أبيض بإضاءة متساوية."]);
+  else list.push(["bad","الخلفية ليست بيضاء","حوالي "+Math.round(a.whitePct)+"٪ فقط من الأطراف بيضاء. الشرط: خلفية بيضاء أو أوف-وايت صافية. الحل إعادة التصوير أمام حائط أبيض — لا نستبدل الخلفية رقمياً في نسخة التقديم."]);
+  /* brightness */
+  if(a.brightness>=95&&a.brightness<=215)list.push(["ok","الإضاءة مناسبة","متوسط إضاءة الصورة متوازن، بلا ظلام أو احتراق واضح."]);
+  else if(a.brightness<95)list.push(["warn","الصورة مظلمة نسبياً","صوّر في إضاءة نهارية أمام نافذة، وتجنّب الظلال على الوجه والخلفية."]);
+  else list.push(["warn","الصورة شديدة السطوع","خفّف الإضاءة المباشرة حتى لا تضيع ملامح الوجه."]);
+  /* sharpness */
+  if(a.sharpness>=260)list.push(["ok","الحدة والجودة جيدة","الصورة واضحة التركيز بلا ضبابية مؤثرة."]);
+  else if(a.sharpness>=110)list.push(["warn","الحدة متوسطة","قد تكون الصورة مهتزة قليلاً أو مضغوطة. ثبّت الجوال وركّز على الوجه عند إعادة التصوير."]);
+  else list.push(["bad","الصورة ضبابية / جودة ضعيفة","الجودة المنخفضة سبب رفض صريح. أعد التصوير بثبات وإضاءة جيدة وبدون تقريب رقمي."]);
+  /* head size */
+  if(headPct>=50&&headPct<=69)list.push(["ok","حجم الرأس داخل النطاق","الرأس يشغل حوالي "+Math.round(headPct)+"٪ من ارتفاع القص (المطلوب 50–69٪)."]);
+  else list.push(["warn","حجم الرأس خارج النطاق","الرأس حوالي "+Math.round(headPct)+"٪ من ارتفاع القص (المطلوب 50–69٪). استخدم «ضبط تلقائي على الخطوط» أو حرّك التكبير."]);
+  /* eyes */
+  if(eyePct>=56&&eyePct<=69)list.push(["ok","مستوى العينين صحيح","العينان عند حوالي "+Math.round(eyePct)+"٪ من أسفل الصورة (المطلوب 56–69٪)."]);
+  else list.push(["warn","مستوى العينين يحتاج ضبطاً","العينان عند حوالي "+Math.round(eyePct)+"٪ من الأسفل (المطلوب 56–69٪). اسحب الصورة عمودياً أو اضغط «ضبط تلقائي»."]);
+  /* centering + completeness */
+  if(headClipped)list.push(["bad","الرأس مقصوص أو ملاصق للحافة","يجب أن يظهر الرأس كاملاً من أعلى الشعر إلى الذقن مع هامش حوله. صغّر القص أو أعد التصوير من مسافة أبعد."]);
+  else if(centerOff<=6)list.push(["ok","الوجه في المنتصف والرأس كامل","التوسيط الأفقي جيد والرأس غير مقصوص."]);
+  else list.push(["warn","الوجه غير موسّط","الوجه منحرف حوالي "+Math.round(centerOff)+"٪ عن المنتصف. اسحب الصورة أفقياً حتى يتطابق مع الخط العمودي."]);
+  return{list:list,headPct:headPct,eyePct:eyePct,headClipped:headClipped};
+}
+
+function renderChecks(){
+  var res=buildChecks(),ul=$("checks");ul.innerHTML="";
+  var icons={ok:"✓",warn:"!",bad:"✕"};
+  res.list.forEach(function(c,i){
+    var li=document.createElement("li");li.className="check "+c[0];
+    li.innerHTML='<span class="badge">'+icons[c[0]]+'</span><div><b>'+c[1]+'</b><p>'+c[2]+'</p></div>';
+    ul.appendChild(li);
+    setTimeout(function(){li.classList.add("show")},115*i+60);
+  });
+  /* retake advice */
+  var a=state.analysis,reasons=[];
+  if(a.whitePct<55)reasons.push("الخلفية ليست بيضاء صافية — قف أمام حائط أبيض أو أوف-وايت بلا أي عناصر خلفك.");
+  if(a.sharpness<110)reasons.push("الجودة ضعيفة/ضبابية — ثبّت الجوال، ركّز على الوجه، وتجنّب التقريب الرقمي.");
+  if(res.headClipped)reasons.push("الرأس مقصوص — ابتعد عن الكاميرا حتى يظهر الرأس والكتفان كاملين مع هامش حول الرأس.");
+  if(Math.min(state.W,state.H)<400)reasons.push("الأبعاد صغيرة جداً — صوّر بدقة الكاميرا الكاملة لا بلقطة شاشة.");
+  var rt=$("retake");
+  if(reasons.length){
+    rt.classList.remove("hidden");
+    rt.innerHTML="<b>الأصح: إعادة التصوير</b> — هذه النواقص لا تُخفى بتعديل رقمي في نسخة التقديم، لأن وزارة الخارجية تمنع التلاعب بالصورة:"+
+      "<ul>"+reasons.map(function(r){return "<li>"+r+"</li>"}).join("")+"</ul>"+
+      "يمكنك مع ذلك قصّ هذه الصورة وتنزيلها، لكن فرص قبولها أضعف.";
+  }else rt.classList.add("hidden");
+  updateMetrics(res);
+  updateReadiness();
+  saveActive();
+  return res;
+}
+
+function updateMetrics(res){
+  res=res||buildChecks();
+  function set(id,val,ok,warn){
+    var el=$(id),v=el.querySelector(".v");
+    if(v.textContent!==val&&val!=="—"&&!reducedMotion){
+      el.classList.remove("tick");void el.offsetWidth;el.classList.add("tick");
+    }
+    v.textContent=val;
+    el.className="metric "+(ok?"ok":warn?"warn":"bad")+(el.classList.contains("tick")?" tick":"");
+  }
+  set("mHead",Math.round(res.headPct)+"٪",res.headPct>=50&&res.headPct<=69,false);
+  set("mEye",Math.round(res.eyePct)+"٪",res.eyePct>=56&&res.eyePct<=69,false);
+  var cs=Math.round(state.crop.size);
+  set("mCrop",cs+"×"+cs,cs>=600,cs>=400);
+}
+
+/* ---------- face detection (native, optional) ---------- */
+function tryFaceDetect(){
+  var note=$("faceNote");
+  if(!("FaceDetector" in window)){
+    note.textContent="اكتشاف الوجه التلقائي غير متاح في متصفحك — لا مشكلة: حرّك الخطوط الملوّنة يدوياً (أعلى الشعر، الذقن، العينان) ثم اضغط «ضبط تلقائي على الخطوط».";
+    return Promise.resolve(false);
+  }
+  try{
+    var fd=new window.FaceDetector({maxDetectedFaces:1,fastMode:false});
+    return fd.detect(state.img).then(function(faces){
+      if(!faces||!faces.length){
+        note.textContent="لم أتعرّف على وجه تلقائياً — حدّد الخطوط الملوّنة يدوياً ثم اضغط «ضبط تلقائي على الخطوط».";
+        return false;
+      }
+      var b=faces[0].boundingBox;
+      /* bounding box ≈ forehead→chin; extend up for hair */
+      state.mark.top=Math.max(0,b.y-b.height*0.22);
+      state.mark.chin=Math.min(state.H,b.y+b.height*1.02);
+      state.mark.eye=b.y+b.height*0.42;
+      state.mark.faceX=b.x+b.width/2;
+      state.faceFound=true;
+      note.textContent="✅ تعرّفت على وجهك تلقائياً وضبطت الخطوط والقص. راجع الخطوط وحرّكها إن احتاجت دقة أكثر (أعلى الشعر والذقن خاصة).";
+      autoFit();
+      return true;
+    }).catch(function(){
+      note.textContent="تعذّر اكتشاف الوجه تلقائياً — الضبط اليدوي بالخطوط يعمل بالكامل.";
+      return false;
+    });
+  }catch(e){
+    note.textContent="اكتشاف الوجه التلقائي غير متاح هنا — الضبط اليدوي بالخطوط يعمل بالكامل.";
+    return Promise.resolve(false);
+  }
+}
+
+/* ---------- scan sequence ---------- */
+function runScan(){
+  setStep(2);
+  $("workSub").textContent="أفحص الأبعاد والخلفية والإضاءة والحدة وحجم الرأس…";
+  $("checks").innerHTML=skeletonRows(4);
+  var stage=$("stage");stage.classList.add("scanning");
+  state.analysis=analyze();
+  var t0=Date.now();
+  tryFaceDetect().then(function(){
+    var wait=Math.max(0,1700-(Date.now()-t0));
+    setTimeout(function(){
+      stage.classList.remove("scanning");
+      $("workSub").textContent="انتهى الفحص. راجع النواقص، واضبط القص بالسحب والتكبير والخطوط الملوّنة، وستتحدث النتيجة والفحص لحظياً.";
+      renderChecks();drawEditor();refreshExport();setStep(3);
+    },wait);
+  });
+}
+$("recheckBtn").addEventListener("click",function(){
+  state.analysis=analyze();renderChecks();refreshExport();
+});
+
+/* ---------- editor ---------- */
+var editor=$("editor"),stage=$("stage");
+function editorScale(){
+  var r=stage.getBoundingClientRect();
+  var dpr=Math.min(2,window.devicePixelRatio||1);
+  var px=Math.max(280,Math.round(r.width*dpr));
+  if(editor.width!==px){editor.width=px;editor.height=px}
+  return{css:r.width,px:px,k:px/state.crop.size};
+}
+function drawEditor(){
+  if(!state.img)return;
+  var s=editorScale(),ctx=editor.getContext("2d"),P=s.px,crop=state.crop;
+  ctx.clearRect(0,0,P,P);
+  ctx.drawImage(state.img,crop.cx-crop.size/2,crop.cy-crop.size/2,crop.size,crop.size,0,0,P,P);
+  function Y(imgY){return (imgY-(crop.cy-crop.size/2))*s.k}
+  function X(imgX){return (imgX-(crop.cx-crop.size/2))*s.k}
+  /* target bands: head 50-69% & eye 56-69% from bottom */
+  ctx.fillStyle="rgba(76,195,138,.13)";
+  ctx.fillRect(0,P*(1-0.69),P,P*(0.69-0.56));           /* eye band */
+  ctx.strokeStyle="rgba(255,255,255,.55)";ctx.setLineDash([6,6]);ctx.lineWidth=Math.max(1,P/420);
+  ctx.beginPath();ctx.moveTo(P/2,0);ctx.lineTo(P/2,P);ctx.stroke();ctx.setLineDash([]);
+  var lines=[
+    {y:Y(state.mark.top),c:"#eec27a",t:"أعلى الشعر"},
+    {y:Y(state.mark.eye),c:"#4cc38a",t:"العينان"},
+    {y:Y(state.mark.chin),c:"#ff8a80",t:"الذقن"}
+  ];
+  ctx.font="600 "+Math.max(12,P/26)+"px 'IBM Plex Sans Arabic',sans-serif";
+  lines.forEach(function(L){
+    ctx.strokeStyle=L.c;ctx.lineWidth=Math.max(2,P/260);
+    ctx.beginPath();ctx.moveTo(0,L.y);ctx.lineTo(P,L.y);ctx.stroke();
+    ctx.fillStyle="rgba(8,17,32,.78)";
+    var tw=ctx.measureText(L.t).width+16;
+    ctx.beginPath();
+    if(ctx.roundRect)ctx.roundRect(P-tw-8,L.y-Math.max(22,P/20)-4,tw,Math.max(22,P/20),7);
+    else ctx.rect(P-tw-8,L.y-Math.max(22,P/20)-4,tw,Math.max(22,P/20));
+    ctx.fill();ctx.fillStyle=L.c;ctx.textAlign="center";
+    ctx.fillText(L.t,P-tw/2-8,L.y-9);
+  });
+  /* face center marker */
+  ctx.strokeStyle="rgba(238,194,122,.9)";ctx.lineWidth=Math.max(1.5,P/340);
+  ctx.setLineDash([3,7]);
+  ctx.beginPath();ctx.moveTo(X(state.mark.faceX),0);ctx.lineTo(X(state.mark.faceX),P);ctx.stroke();
+  ctx.setLineDash([]);
+}
+window.addEventListener("resize",drawEditor);
+
+function clampCrop(){
+  var c=state.crop,maxSize=Math.min(state.W,state.H);
+  c.size=Math.max(80,Math.min(maxSize,c.size));
+  c.cx=Math.max(c.size/2,Math.min(state.W-c.size/2,c.cx));
+  c.cy=Math.max(c.size/2,Math.min(state.H-c.size/2,c.cy));
+}
+function syncZoom(){
+  var maxSize=Math.min(state.W,state.H);
+  $("zoom").value=Math.round(state.crop.size/maxSize*100);
+}
+$("zoom").addEventListener("input",function(){
+  var maxSize=Math.min(state.W,state.H);
+  state.crop.size=Math.max(80,maxSize*(+$("zoom").value)/100);
+  clampCrop();drawEditor();updateMetrics();queueExport();
+});
+
+/* drag: markers or pan */
+var drag=null;
+stage.addEventListener("pointerdown",function(ev){
+  if(!state.img)return;
+  stage.setPointerCapture(ev.pointerId);
+  var r=stage.getBoundingClientRect();
+  var yCss=ev.clientY-r.top,xCss=ev.clientX-r.left;
+  var k=state.crop.size/r.width;
+  var cropTop=state.crop.cy-state.crop.size/2,cropLeft=state.crop.cx-state.crop.size/2;
+  var marks=[["top",state.mark.top],["eye",state.mark.eye],["chin",state.mark.chin]];
+  var hit=null;
+  marks.forEach(function(m){
+    if(Math.abs(yCss-(m[1]-cropTop)/k)<20)hit=m[0];
+  });
+  drag={mode:hit||"pan",x:ev.clientX,y:ev.clientY,k:k,
+        cx:state.crop.cx,cy:state.crop.cy,
+        top:state.mark.top,chin:state.mark.chin,eye:state.mark.eye};
+});
+stage.addEventListener("pointermove",function(ev){
+  if(!drag)return;
+  var dx=(ev.clientX-drag.x)*drag.k,dy=(ev.clientY-drag.y)*drag.k;
+  if(drag.mode==="pan"){
+    state.crop.cx=drag.cx-dx;state.crop.cy=drag.cy-dy;clampCrop();
+  }else{
+    state.mark[drag.mode]=drag[drag.mode]+dy;
+    if(state.mark.top>state.mark.eye-8)state.mark.top=state.mark.eye-8;
+    if(state.mark.chin<state.mark.eye+8)state.mark.chin=state.mark.eye+8;
+    state.mark.top=Math.max(0,state.mark.top);
+    state.mark.chin=Math.min(state.H,state.mark.chin);
+    state.mark.eye=Math.max(0,Math.min(state.H,state.mark.eye));
+  }
+  drawEditor();updateMetrics();queueExport();
+});
+["pointerup","pointercancel"].forEach(function(e){
+  stage.addEventListener(e,function(){if(drag){drag=null;renderChecks();refreshExport()}});
+});
+stage.addEventListener("wheel",function(ev){
+  ev.preventDefault();if(!state.img)return;
+  state.crop.size*=ev.deltaY>0?1.06:0.94;clampCrop();syncZoom();
+  drawEditor();updateMetrics();queueExport();
+},{passive:false});
+
+/* auto-fit: head 60%, eyes 62% from bottom, face centered */
+function autoFit(){
+  var headH=state.mark.chin-state.mark.top;
+  if(headH<20)return;
+  var size=headH/0.60;
+  size=Math.min(size,Math.min(state.W,state.H));
+  state.crop.size=size;
+  state.crop.cx=state.mark.faceX;
+  /* eye at 62% from bottom => eye is 38% from top of crop */
+  state.crop.cy=state.mark.eye+size*(0.5-0.38);
+  clampCrop();syncZoom();drawEditor();updateMetrics();queueExport();
+}
+$("autoBtn").addEventListener("click",function(){autoFit();renderChecks();refreshExport();showToast("✨ ضُبط القص على الخطوط","ok")});
+
+/* ---------- export 600x600 JPEG <=240KB ---------- */
+var exportTimer=null,lastSpecHTML="";
+function queueExport(){clearTimeout(exportTimer);exportTimer=setTimeout(refreshExport,350)}
+function makeCropCanvas(px){
+  var c=document.createElement("canvas");c.width=px;c.height=px;
+  var ctx=c.getContext("2d");
+  ctx.fillStyle="#ffffff";ctx.fillRect(0,0,px,px);
+  var cr=state.crop;
+  ctx.drawImage(state.img,cr.cx-cr.size/2,cr.cy-cr.size/2,cr.size,cr.size,0,0,px,px);
+  return c;
+}
+function refreshExport(){
+  if(!state.img)return;
+  setStep(Math.max(3,currentStep()));
+  var canvas=makeCropCanvas(600);
+  var qualities=[0.94,0.90,0.86,0.82,0.78,0.72,0.66,0.60,0.52,0.45];
+  (function tryQ(i){
+    canvas.toBlob(function(blob){
+      if(!blob)return;
+      if(blob.size>240*1024&&i<qualities.length-1){tryQ(i+1);return}
+      if(state.exportURL)URL.revokeObjectURL(state.exportURL);
+      state.exportURL=URL.createObjectURL(blob);
+      state.exportBlob=blob;state.exportOk=blob.size<=240*1024;
+      state.exportKB=Math.round(blob.size/1024);
+      $("baAfter").src=state.exportURL;
+      var dl=$("downloadBtn");dl.href=state.exportURL;
+      dl.download=activeId?personFileName(findPerson(activeId)):"DV-Photo-600x600.jpg";
+      var okSize=blob.size<=240*1024;
+      var specHTML=
+        '<span class="ok">✓ <span class="ltr">600×600 px</span></span>'+
+        '<span class="ok">✓ مربعة تماماً</span>'+
+        '<span class="ok">✓ <span class="ltr">JPEG</span></span>'+
+        '<span class="'+(okSize?"ok":"")+'">'+(okSize?"✓":"✕")+' الحجم <span class="ltr">'+state.exportKB+' KB</span> (الحد 240)</span>'+
+        '<span>قصّ من الأصل فقط — بلا تعديل مظهر</span>';
+      if(specHTML!==lastSpecHTML){lastSpecHTML=specHTML;$("spec").innerHTML=specHTML}
+      $("exportNote").textContent=okSize
+        ?"جاهزة للتنزيل باسم DV-Photo-600x600.jpg — راجع قائمة التأكيد اليدوي أسفل قبل التقديم."
+        :"تعذّر النزول تحت 240 KB بهذه الصورة — جرّب قصاً أصغر أو صورة أنظف.";
+      if(okSize)setStep(4);
+      saveActive();updatePrintBtn();updateReadiness();
+    },"image/jpeg",qualities[i]);
+  })(0);
+}
+function currentStep(){return internalStep}
+$("downloadBtn").addEventListener("click",function(){setStep(5);showToast("⬇️ بدأ تنزيل صورتك الجاهزة","ok")});
+
+/* before/after slider (RTL: range grows right→left visually via clip math) */
+var ba=$("ba"),baRange=$("baRange");
+function syncBA(){ba.style.setProperty("--split",baRange.value+"%")}
+baRange.addEventListener("input",syncBA);syncBA();
+
+/* readiness ring: export spec + check quality + manual checklist */
+function updateReadiness(){
+  var ring=$("readyRing");if(!ring)return;
+  var pct=0,missing=[];
+  if(state.img&&state.analysis){
+    var res=buildChecks();
+    var okN=res.list.filter(function(c){return c[0]==="ok"}).length;
+    var badN=res.list.filter(function(c){return c[0]==="bad"}).length;
+    pct+=Math.round(okN/res.list.length*40);
+    if(badN)missing.push("عالج ملاحظات الفحص الحمراء");
+    if(state.exportOk)pct+=30;else missing.push("أخرج نسخة 600×600 ≤ 240 KB");
+    var done=0;boxes.forEach(function(b){if(b.checked)done++});
+    pct+=Math.round(done/boxes.length*30);
+    if(done<boxes.length)missing.push("أكّد بنود القائمة ("+done+"/"+boxes.length+")");
+  }else missing.push("ارفع أو صوّر صورة أولاً");
+  pct=Math.min(100,pct);
+  $("readyFill").style.strokeDashoffset=(163.4*(1-pct/100)).toFixed(1);
+  ring.classList.toggle("full",pct===100);
+  $("readyPct").textContent=pct+"٪";
+  $("readyTitle").textContent=pct===100?"✅ جاهزة تماماً للتنزيل":"جاهزية التنزيل";
+  $("readyText").textContent=pct===100
+    ?"الفحص والمقاس وقائمة التأكيد مكتملة — نزّلها وقدّم بثقة."
+    :"المتبقي: "+missing.join(" • ")+".";
+}
+/* ---------- manual checklist meter ---------- */
+var boxes=document.querySelectorAll("#manual input[type=checkbox]");
+var meterPrev=0;
+function syncMeter(){
+  var done=0;boxes.forEach(function(b){if(b.checked)done++});
+  var pct=Math.round(done/boxes.length*100);
+  $("meterFill").style.transform="scaleX("+(pct/100)+")";
+  $("meterLbl").textContent=done===boxes.length
+    ?"✅ أكّدت كل البنود اليدوية — صورتك جاهزة من جهتك. راجع تعليمات DV الرسمية لسنة التسجيل ثم قدّم."
+    :"أكّدت "+done+" من "+boxes.length+" بنود يدوية ("+pct+"٪).";
+  if(done===boxes.length&&meterPrev<boxes.length){celebrate($("meterLbl"));showToast("✅ أكّدت كل بنود القائمة","ok")}
+  meterPrev=done;
+  if(done===boxes.length)setStep(5);
+  updatePrintBtn();updateReadiness();
+}
+boxes.forEach(function(b){b.addEventListener("change",function(){syncMeter();saveActive()})});
+function resetChecklist(blank){
+  /* single-photo flow restores the saved confirmation progress (booleans
+     only, never the photo) so a returning user can resume; a family
+     person's checklist always starts from their own card state */
+  var saved=null;
+  if(!blank){try{saved=JSON.parse(localStorage.getItem("fup-checklist")||"null")}catch(e){}}
+  boxes.forEach(function(b,i){b.checked=!!(saved&&saved[i])});
+  var done=0;boxes.forEach(function(b){if(b.checked)done++});
+  meterPrev=done;
+  syncMeter();
+  meterPrev=done;
+}
+
+/* ---------- interview print sheet: A4 PDF, two exact 51x51mm copies ---------- */
+var printSheetURL=null,printPreviewURL=null;
+function singleSevere(){
+  if(!state.img||!state.analysis)return true;
+  var a=state.analysis;
+  var clipped=state.mark.top<=state.crop.cy-state.crop.size/2+2||
+    state.mark.chin>=state.crop.cy+state.crop.size/2-2||
+    state.mark.top<2||state.mark.chin>state.H-2;
+  return a.whitePct<55||a.sharpness<110||Math.min(state.W,state.H)<400||clipped;
+}
+var printReadyPrev=false;
+function updatePrintBtn(){
+  var btn=$("printSheetBtn"),hint=$("printHint");
+  if(!btn||!hint)return;
+  var done=0;boxes.forEach(function(b){if(b.checked)done++});
+  var ready=!!(state.img&&state.exportBlob&&state.exportOk&&done===boxes.length&&!singleSevere());
+  btn.disabled=!ready;
+  if(ready&&!printReadyPrev)celebrate(hint);
+  printReadyPrev=ready;
+  hint.className="print-hint"+(ready?" ready":"");
+  hint.textContent=ready
+    ?"✅ صورتك جاهزة — ولّد ورقة المقابلة الآن، أو احتفظ بها لوقت الفوز."
+    :!state.img?"تُفعَّل الورقة بعد رفع صورة وإخراج نسختها النهائية وتأكيد القائمة."
+    :singleSevere()&&state.analysis?"عالج أولاً نواقص «إعادة التصوير» في الفحص أعلاه — لا فائدة من طباعة صورة غير مطابقة."
+    :"تُفعَّل الورقة بعد إخراج النسخة النهائية 600×600 وتأكيد بنود القائمة السبعة كلها (أكّدت "+done+" من "+boxes.length+").";
+}
+/* minimal PDF: one A4 page, full-page JPEG (DCTDecode), exact MediaBox */
+function jpegToPdf(jpegBytes,imgW,imgH){
+  var pageW=595.28,pageH=841.89; /* A4 210x297mm in PostScript points */
+  var enc=new TextEncoder(),chunks=[],offsets=[],pos=0;
+  function push(bytes){chunks.push(bytes);pos+=bytes.length}
+  function pushStr(s){push(enc.encode(s))}
+  function obj(n,body){
+    offsets[n]=pos;pushStr(n+" 0 obj\n"+body+"\nendobj\n");
+  }
+  pushStr("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  obj(1,"<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2,"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  obj(3,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+pageW+" "+pageH+"] "+
+        "/Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>");
+  offsets[4]=pos;
+  pushStr("4 0 obj\n<< /Type /XObject /Subtype /Image /Width "+imgW+
+    " /Height "+imgH+" /ColorSpace /DeviceRGB /BitsPerComponent 8 "+
+    "/Filter /DCTDecode /Length "+jpegBytes.length+" >>\nstream\n");
+  push(jpegBytes);pushStr("\nendstream\nendobj\n");
+  var content="q "+pageW+" 0 0 "+pageH+" 0 0 cm /Im1 Do Q";
+  obj(5,"<< /Length "+content.length+" >>\nstream\n"+content+"\nendstream");
+  var xrefPos=pos;
+  var xref="xref\n0 6\n0000000000 65535 f \n";
+  for(var i=1;i<=5;i++)
+    xref+=("0000000000"+offsets[i]).slice(-10)+" 00000 n \n";
+  pushStr(xref+"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+xrefPos+"\n%%EOF");
+  return new Blob(chunks,{type:"application/pdf"});
+}
+function drawPrintSheet(img,label){
+  /* A4 at 300dpi; photo edge = 51mm => 51/210 of page width, exact at 100% */
+  var W=2480,H=3508,photo=51/210*W; /* 602.29px */
+  var c=document.createElement("canvas");c.width=W;c.height=H;
+  var ctx=c.getContext("2d");
+  ctx.fillStyle="#ffffff";ctx.fillRect(0,0,W,H);
+  ctx.fillStyle="#111111";ctx.textAlign="center";ctx.direction="rtl";
+  var font="'IBM Plex Sans Arabic',sans-serif";
+  ctx.font="700 96px "+font;
+  ctx.fillText("ورقة طباعة للمقابلة",W/2,215);
+  ctx.font="600 58px "+font;ctx.fillStyle="#333333";
+  ctx.fillText("صورتان 2×2 بوصة (51×51 مم) — للهجرة العشوائية DV",W/2,315);
+  if(label){
+    ctx.font="700 56px "+font;ctx.fillStyle="#111111";
+    ctx.fillText("الشخص: "+label,W/2,415);
+  }
+  var gap=150,total=photo*2+gap,x0=(W-total)/2,y0=label?760:680;
+  [x0,x0+photo+gap].forEach(function(x){
+    /* the exact safe 600x600 crop, unenhanced */
+    ctx.drawImage(img,x,y0,photo,photo);
+    /* light cut line exactly on the photo boundary + corner crop marks */
+    ctx.strokeStyle="#9a9a9a";ctx.lineWidth=2.5;ctx.setLineDash([14,10]);
+    ctx.strokeRect(x,y0,photo,photo);ctx.setLineDash([]);
+    ctx.strokeStyle="#bbbbbb";ctx.lineWidth=2.5;
+    var m=26,len=64;
+    [[x,y0,-1,-1],[x+photo,y0,1,-1],[x,y0+photo,-1,1],[x+photo,y0+photo,1,1]]
+    .forEach(function(p){
+      ctx.beginPath();
+      ctx.moveTo(p[0]+p[2]*m,p[1]);ctx.lineTo(p[0]+p[2]*(m+len),p[1]);
+      ctx.moveTo(p[0],p[1]+p[3]*m);ctx.lineTo(p[0],p[1]+p[3]*(m+len));
+      ctx.stroke();
+    });
+  });
+  /* 51mm verification ruler, same width as each copy */
+  var ry=y0+photo+200,rx=(W-photo)/2;
+  ctx.strokeStyle="#111111";ctx.lineWidth=3;
+  ctx.beginPath();ctx.moveTo(rx,ry);ctx.lineTo(rx+photo,ry);ctx.stroke();
+  ctx.fillStyle="#111111";ctx.font="600 40px "+font;ctx.direction="ltr";
+  for(var mm=0;mm<=51;mm++){
+    var tx=rx+photo*mm/51,major=mm%10===0;
+    ctx.beginPath();ctx.moveTo(tx,ry);ctx.lineTo(tx,ry+(major?34:18));ctx.stroke();
+    if(major)ctx.fillText(String(mm),tx,ry+92);
+  }
+  ctx.direction="rtl";ctx.font="600 50px "+font;ctx.fillStyle="#333333";
+  ctx.fillText("مسطرة تحقق: هذا الشريط يساوي 51 مم عند الطباعة الصحيحة",W/2,ry+185);
+  var lines=[
+    "اطبع على ورق A4 بمقياس 100٪ (الحجم الفعلي) دون «ملاءمة للصفحة» أو أي تصغير.",
+    "بعد الطباعة قِس كل نسخة بالمسطرة: يجب أن تكون 51×51 مم بالضبط قبل القص.",
+    "قصّ على خطوط القص الخفيفة حول كل نسخة بحذر.",
+    "هذه النسخ للمقابلة لاحقاً عند الفوز فقط.",
+    "التقديم الإلكتروني يستخدم ملف JPEG 600×600 بحجم 240 KB أو أقل نفسه."
+  ];
+  ctx.font="600 54px "+font;ctx.fillStyle="#111111";
+  ctx.strokeStyle="#cccccc";ctx.lineWidth=2.5;
+  ctx.beginPath();
+  if(ctx.roundRect)ctx.roundRect(190,ry+300,W-380,640,36);else ctx.rect(190,ry+300,W-380,640);
+  ctx.stroke();
+  lines.forEach(function(line,i){ctx.fillText(line,W/2,ry+420+i*112)});
+  ctx.font="500 44px "+font;ctx.fillStyle="#666666";
+  ctx.fillText("وُلّدت داخل متصفحك — الصورة هي نفس القص الآمن 600×600 دون أي تحسين أو تعديل",W/2,H-140);
+  return c;
+}
+function generatePrintSheet(exportBlob,label,fileName,autoDownload){
+  if(!exportBlob)return;
+  var srcURL=URL.createObjectURL(exportBlob),img=new Image();
+  img.onload=function(){
+    var ready=(document.fonts&&document.fonts.ready)?document.fonts.ready:Promise.resolve();
+    ready.then(function(){
+      var sheet=drawPrintSheet(img,label);
+      URL.revokeObjectURL(srcURL);
+      sheet.toBlob(function(jpeg){
+        if(!jpeg)return;
+        jpeg.arrayBuffer().then(function(buf){
+          var pdf=jpegToPdf(new Uint8Array(buf),sheet.width,sheet.height);
+          if(printSheetURL)URL.revokeObjectURL(printSheetURL);
+          if(printPreviewURL)URL.revokeObjectURL(printPreviewURL);
+          printSheetURL=URL.createObjectURL(pdf);
+          printPreviewURL=URL.createObjectURL(jpeg);
+          $("printPreview").src=printPreviewURL;
+          var dl=$("printDownload");dl.href=printSheetURL;dl.download=fileName;
+          $("printSub").textContent="ورقة A4"+(label?" لـ "+label:"")+
+            " فيها نسختان متطابقتان من الصورة النهائية الآمنة، كل نسخة 2×2 بوصة (51×51 مم) بالضبط عند الطباعة بمقياس 100٪.";
+          $("printCard").classList.remove("hidden");
+          animateIn($("printCard"));
+          $("printCard").scrollIntoView({behavior:"smooth"});
+          if(autoDownload){
+            var a=document.createElement("a");
+            a.href=printSheetURL;a.download=fileName;
+            document.body.appendChild(a);a.click();a.remove();
+          }
+        });
+      },"image/jpeg",0.95);
+    });
+  };
+  img.src=srcURL;
+}
+$("printSheetBtn").addEventListener("click",function(){
+  var p=activeId?findPerson(activeId):null;
+  generatePrintSheet(state.exportBlob,p?personLabel(p):null,
+    p?("DV-Print-Sheet-"+(family.indexOf(p)+1)+".pdf"):"DV-Print-Sheet-A4.pdf",true);
+});
+
+/* ---------- guided system-camera capture ----------
+   Primary path: works inside the Muse app, the public share page and any
+   browser, because it uses the phone's own camera app (capture="user")
+   instead of getUserMedia, which the host frame blocks. After each shot an
+   instant alignment check runs locally; the user retakes until it passes,
+   or uses the photo anyway into the full check + safe crop. */
+var guided={target:null,attempt:0,file:null,url:null,token:0,liveDenied:false};
+var guidedInput=$("guidedInput");
+/* In family mode the whole loop (guide -> shot -> verdict -> retake) lives
+   inside that person's own card; in single mode it sits after the upload
+   card. The two cards are relocated, never duplicated. */
+function placeGuidedCards(){
+  var person=guided.target?findPerson(guided.target):null;
+  var host=person?document.querySelector('[data-person="'+person.id+'"]'):null;
+  ["guidedCard","reviewCard"].forEach(function(id){
+    var el=$(id);
+    if(host){el.classList.add("in-family");host.appendChild(el)}
+    else{el.classList.remove("in-family");
+      $("cameraCard").parentNode.insertBefore(el,$("cameraCard"))}
+  });
+  /* moving the card in the DOM can pause the live preview: resume it */
+  if(typeof gcam!=="undefined"&&gcam.stream&&guidedVideo){
+    var pp=null;try{pp=guidedVideo.play()}catch(e){pp=null}
+    if(pp&&pp.catch)pp.catch(function(){});
+  }
+}
+
+function openGuided(targetId,keepAttempt){
+  guided.target=targetId||null;
+  if(!keepAttempt)guided.attempt=0;
+  var person=targetId?findPerson(targetId):null;
+  var lbl=$("guidedTargetLabel");
+  if(person){lbl.textContent="📸 التصوير الموجّه الآن لـ: "+personLabel(person)+
+      " — فحص المحاذاة وإعادة التصوير يبقيان داخل بطاقته، وستُحفظ الصورة المقبولة فيها.";
+    lbl.classList.remove("hidden");}
+  else lbl.classList.add("hidden");
+  if(!$("cameraCard").classList.contains("hidden"))closeCamera(true);
+  placeGuidedCards();
+  hideGuidedHelp();
+  $("reviewCard").classList.add("hidden");
+  $("guidedCard").classList.remove("hidden");
+  /* live preview inside the frame, requested synchronously in the tap;
+     blocked/refused environments fall back to the model + system camera */
+  startGuidedLive();
+  animateIn($("guidedCard"));
+  $("guidedCard").scrollIntoView({behavior:"smooth",block:"start"});
+  /* warm up the face detector while the user reads the guide / shoots */
+  loadFaceLib();
+}
+/* The shoot/retake controls are native <label for="guidedInput"> elements:
+   the tap itself opens the phone camera. (The old code called .click() on a
+   display:none input, which iOS Safari can silently ignore — the button
+   appeared dead.) This handler only arms a fallback hint in case nothing
+   opened: if the page never loses focus/visibility, show the help box with
+   the iPhone sheet alternative instead of leaving a dead end. */
+var guidedHelpTimer=null,guidedPickerOpened=false,guidedArmedAt=0;
+function hideGuidedHelp(){
+  if(guidedHelpTimer){clearTimeout(guidedHelpTimer);guidedHelpTimer=null}
+  document.querySelectorAll(".guided-help").forEach(function(el){el.classList.add("hidden")});
+}
+function armGuidedPicker(){
+  guidedPickerOpened=false;
+  guidedArmedAt=Date.now();
+  hideGuidedHelp();
+  guidedHelpTimer=setTimeout(function(){
+    guidedHelpTimer=null;
+    if(guidedPickerOpened||document.hidden)return;
+    document.querySelectorAll(".guided-help").forEach(function(el){el.classList.remove("hidden")});
+  },3500);
+}
+window.addEventListener("blur",function(){guidedPickerOpened=true});
+window.addEventListener("pagehide",function(){guidedPickerOpened=true});
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden)guidedPickerOpened=true;
+});
+/* Camera/picker closed (shot taken or cancelled): the page regains
+   focus — the fallback hint must not linger as if nothing opened.
+   The 1s guard ignores the focus shift caused by the tap itself. */
+window.addEventListener("focus",function(){
+  if(guidedArmedAt&&Date.now()-guidedArmedAt>1000){
+    guidedPickerOpened=true;guidedArmedAt=0;hideGuidedHelp();
+  }
+});
+[guidedInput,$("guidedPickInput")].forEach(function(inp){
+  inp.addEventListener("cancel",function(){
+    guidedPickerOpened=true;guidedArmedAt=0;hideGuidedHelp();
+  });
+});
+document.querySelectorAll(".js-guided-picker").forEach(function(lbl){
+  lbl.addEventListener("click",function(ev){
+    if(lbl.getAttribute("aria-disabled")==="true"){ev.preventDefault();return}
+    /* system camera takes over: stop the live stream first so the
+       phone camera is free; returning without a shot shows the paused
+       model with a resume button instead of a confusing empty frame */
+    stopGuidedLive(true);
+    armGuidedPicker();
+  });
+});
+function setRetakeEnabled(on){
+  var r=$("reviewRetakeBtn");
+  r.classList.toggle("is-disabled",!on);
+  r.setAttribute("aria-disabled",on?"false":"true");
+  $("reviewRetakeLiveBtn").disabled=!on;
+}
+$("guidedBtn").addEventListener("click",function(){openGuided(null)});
+$("guidedCancelBtn").addEventListener("click",function(){cancelGuided()});
+$("reviewCancelBtn").addEventListener("click",function(){cancelGuided()});
+function cancelGuided(){
+  stopGuidedLive();
+  hideGuidedHelp();
+  guided.token++;
+  if(guided.url){URL.revokeObjectURL(guided.url);guided.url=null}
+  guided.file=null;
+  $("guidedCard").classList.add("hidden");
+  $("reviewCard").classList.add("hidden");
+  var person=guided.target?findPerson(guided.target):null;
+  guided.target=null;
+  placeGuidedCards();
+  var card=person?document.querySelector('[data-person="'+person.id+'"]'):null;
+  (card||$("uploadCard")).scrollIntoView({behavior:"smooth",block:"center"});
+}
+function onGuidedFile(input){
+  var file=input.files&&input.files[0];
+  /* reset the value so retaking / re-picking the same photo fires
+     change again instead of appearing dead */
+  input.value="";
+  guidedPickerOpened=true;guidedArmedAt=0;
+  hideGuidedHelp();
+  if(file)reviewGuided(file);
+  /* no file = user closed the camera without shooting; guide stays put */
+}
+guidedInput.addEventListener("change",function(){onGuidedFile(guidedInput)});
+$("guidedPickInput").addEventListener("change",function(){onGuidedFile($("guidedPickInput"))});
+
+/* ---------- guided live preview inside the frame ----------
+   Opening the guided card requests the camera and shows the user's
+   face live inside the same oval frame (top-level environments such
+   as GitHub Pages). The front preview is mirrored like a mirror, the
+   rear preview is true-view, and the captured photo is always drawn
+   from the raw frame, so it is saved in the correct orientation.
+   When the live camera is blocked (embedded frame / policy) or the
+   permission is refused, the silhouette model shows instead with an
+   explicit note that it is only a model, and the gold system-camera
+   button becomes the primary path — never a confusing empty frame.
+   The stream stops on capture, cancel, system-camera handover,
+   review, page hide and tab hide. */
+var gcam={stream:null,timer:null,detector:null,busy:false,opening:false,
+  switching:false,facing:"user",state:"off",wasLive:false,gen:0};
+var guidedVideo=$("guidedVideo"),guidedStage=$("guidedStage"),guidedHint=$("guidedHint");
+function guidedLiveAvailable(){return !liveCameraIsBlocked()}
+function showGuidedNote(text,retry){
+  $("guidedModelNoteText").textContent=text;
+  $("guidedLiveRetryRow").classList.toggle("hidden",!retry);
+  $("guidedModelNote").classList.remove("hidden");
+}
+function hideGuidedNote(){$("guidedModelNote").classList.add("hidden")}
+function renderGuidedLiveUI(){
+  var live=gcam.state==="live",opening=gcam.state==="opening";
+  guidedStage.classList.toggle("live",live);
+  guidedStage.classList.toggle("rear",gcam.facing==="environment");
+  if(!live)guidedStage.classList.remove("aligned");
+  var cap=$("guidedCaptureBtn");
+  cap.classList.toggle("hidden",!(live||opening));
+  cap.disabled=!live;
+  var flip=$("guidedFlipBtn"),rear=gcam.facing==="environment";
+  flip.classList.toggle("hidden",!live);
+  flip.disabled=!live||gcam.switching;
+  flip.textContent="🔄 تبديل للكاميرا "+camFacingLabel(rear?"user":"environment");
+  flip.setAttribute("aria-label","تبديل للكاميرا "+camFacingLabel(rear?"user":"environment"));
+  $("guidedChips").classList.toggle("hidden",!(live||opening));
+  setChip("chipGCam","الكاميرا: "+camFacingLabel(gcam.facing),"");
+  /* system camera: clear secondary while live, gold primary on fallback */
+  var shoot=$("guidedShootBtn");
+  shoot.className="btn js-guided-picker "+((live||opening)?"btn-ghost":"btn-gold");
+  shoot.textContent=(live||opening)?"📱 أو افتح كاميرا الجوال الآن":"📸 افتح كاميرا الجوال الآن";
+}
+function guidedFallback(kind,err){
+  gcam.state="fallback";gcam.opening=false;gcam.switching=false;
+  if(kind==="blocked"){
+    showGuidedNote("👤 هذا نموذج إرشادي فقط — وجهك لن يظهر هنا لأن الكاميرا المباشرة محجوبة في بيئة العرض الحالية. اضغط الزر الذهبي «افتح كاميرا الجوال الآن» في الأسفل لفتح كاميرا جوالك نفسها، وفور عودة الصورة أفحص محاذاتها.",false);
+    guidedHint.textContent="نموذج إرشادي فقط — اضغط الزر الذهبي لفتح كاميرا الجوال";
+  }else{
+    guided.liveDenied=true;
+    var name=err&&err.name?" ("+err.name+")":"";
+    showGuidedNote("👤 هذا نموذج إرشادي فقط — تعذّر تشغيل المعاينة الحية هنا"+name+". اضغط الزر الذهبي «افتح كاميرا الجوال الآن» لفتح كاميرا جوالك نفسها، أو اسمح بالكاميرا من إعدادات الموقع ثم أعد محاولة المعاينة الحية.",true);
+    guidedHint.textContent="المعاينة الحية غير متاحة — الزر الذهبي يفتح كاميرا الجوال";
+  }
+  renderGuidedLiveUI();
+}
+function stopGuidedLive(paused){
+  if(window.__fupCancelCapture)window.__fupCancelCapture();
+  var wasActive=gcam.state==="live"||gcam.state==="opening";
+  gcam.gen++;
+  if(gcam.timer){clearInterval(gcam.timer);gcam.timer=null}
+  if(gcam.stream){gcam.stream.getTracks().forEach(function(t){t.stop()});gcam.stream=null}
+  if(guidedVideo)guidedVideo.srcObject=null;
+  gcam.opening=false;gcam.switching=false;
+  if(paused&&wasActive){
+    gcam.state="paused";
+    showGuidedNote("⏸️ المعاينة الحية متوقفة مؤقتًا، وهذا نموذج إرشادي فقط — وجهك لن يظهر هنا حتى تشغّلها. اضغط «تشغيل المعاينة الحية هنا» لترى وجهك داخل الإطار، أو الزر الذهبي لفتح كاميرا جوالك نفسها.",true);
+    guidedHint.textContent="المعاينة متوقفة — شغّلها أو افتح كاميرا الجوال";
+  }else if(!paused){
+    gcam.state="off";
+  }
+  if(guidedStage)renderGuidedLiveUI();
+}
+function attachGuidedStream(stream,facing){
+  gcam.stream=stream;gcam.facing=facing;gcam.state="live";gcam.wasLive=true;
+  guided.liveDenied=false;
+  if(typeof cam!=="undefined")cam.facing=facing;
+  guidedVideo.srcObject=stream;
+  var pp=null;try{pp=guidedVideo.play()}catch(e){pp=null}
+  if(pp&&pp.catch)pp.catch(function(){/* preview starts on metadata */});
+  guidedHint.textContent="ضع وجهك داخل الإطار البيضاوي وعينيك على الخط الأخضر";
+  if("FaceDetector" in window&&!gcam.detector){
+    try{gcam.detector=new window.FaceDetector({maxDetectedFaces:1,fastMode:true})}catch(e){gcam.detector=null}
+  }
+  if(!gcam.detector)
+    guidedHint.textContent="كشف الوجه غير متاح في متصفحك — اضبط وجهك يدوياً داخل الإطار ثم اضغط «التقط الصورة»";
+  renderGuidedLiveUI();
+  if(gcam.timer)clearInterval(gcam.timer);
+  gcam.timer=setInterval(guidedTick,450);
+}
+function startGuidedLive(){
+  if(!guidedLiveAvailable()){guidedFallback("blocked");return}
+  if(gcam.opening||gcam.stream){renderGuidedLiveUI();return}
+  hideGuidedNote();
+  if(typeof cam!=="undefined"&&cam.facing)gcam.facing=cam.facing;
+  var want=gcam.facing,gen=++gcam.gen;
+  gcam.state="opening";gcam.opening=true;
+  guidedHint.textContent="جارٍ فتح الكاميرا "+camFacingLabel(want)+"… اسمح بالوصول إن طلب المتصفح إذناً، وسيظهر وجهك داخل الإطار.";
+  setChip("chipGAlign","المحاذاة: —","");
+  setChip("chipGBg","الخلفية: —","");
+  setChip("chipGLight","الإضاءة: —","");
+  renderGuidedLiveUI();
+  getCamStream(want).then(function(stream){
+    if(gen!==gcam.gen){stream.getTracks().forEach(function(t){t.stop()});return}
+    gcam.opening=false;attachGuidedStream(stream,want);
+  }).catch(function(err){
+    if(gen!==gcam.gen)return;
+    if(want!=="environment"){guidedFallback("error",err);return}
+    /* rear camera unavailable: fall back to the front one, said plainly */
+    getCamStream("user").then(function(stream){
+      if(gen!==gcam.gen){stream.getTracks().forEach(function(t){t.stop()});return}
+      gcam.opening=false;attachGuidedStream(stream,"user");
+      showGuidedNote("⚠️ تعذّر فتح الكاميرا الخلفية على هذا الجهاز أو المتصفح، ففتحت لك الكاميرا الأمامية بدلاً منها. المعاينة الحية تعمل كما هي، ويمكنك إعادة محاولة التبديل من الزر داخل الإطار.",false);
+    }).catch(function(err2){
+      if(gen!==gcam.gen)return;
+      guidedFallback("error",err2);
+    });
+  });
+}
+function switchGuidedCamera(){
+  if(window.__fupCancelCapture)window.__fupCancelCapture();
+  if(gcam.opening||gcam.switching||!gcam.stream)return;
+  var from=gcam.facing,to=from==="environment"?"user":"environment";
+  var gen=++gcam.gen;
+  gcam.switching=true;hideGuidedNote();
+  guidedHint.textContent="جارٍ التبديل إلى الكاميرا "+camFacingLabel(to)+"…";
+  if(gcam.timer){clearInterval(gcam.timer);gcam.timer=null}
+  if(gcam.stream){gcam.stream.getTracks().forEach(function(t){t.stop()});gcam.stream=null}
+  guidedVideo.srcObject=null;
+  renderGuidedLiveUI();
+  getCamStream(to).then(function(stream){
+    if(gen!==gcam.gen){stream.getTracks().forEach(function(t){t.stop()});return}
+    gcam.switching=false;attachGuidedStream(stream,to);
+  }).catch(function(){
+    if(gen!==gcam.gen)return;
+    getCamStream(from).then(function(stream){
+      if(gen!==gcam.gen){stream.getTracks().forEach(function(t){t.stop()});return}
+      gcam.switching=false;attachGuidedStream(stream,from);
+      showGuidedNote("⚠️ تعذّر فتح الكاميرا "+camFacingLabel(to)+" على هذا الجهاز أو المتصفح، فرجعنا للكاميرا "+camFacingLabel(from)+" والمعاينة تعمل كما كانت. إن كنت تريد الخلفية تحديداً، جرّب زر «افتح كاميرا الجوال الآن» وبدّل الكاميرا من داخل تطبيق الكاميرا نفسه.",false);
+    }).catch(function(err){
+      if(gen!==gcam.gen)return;
+      guidedFallback("error",err);
+    });
+  });
+}
+function guidedSample(){
+  if(!guidedVideo.videoWidth)return null;
+  var s=96,c=document.createElement("canvas");c.width=s;c.height=s;
+  var ctx=c.getContext("2d",{willReadFrequently:true});
+  var side=Math.min(guidedVideo.videoWidth,guidedVideo.videoHeight);
+  ctx.drawImage(guidedVideo,(guidedVideo.videoWidth-side)/2,(guidedVideo.videoHeight-side)/2,side,side,0,0,s,s);
+  var d=ctx.getImageData(0,0,s,s).data,white=0,edge=0,sum=0,n=s*s;
+  for(var y=0;y<s;y++)for(var x=0;x<s;x++){
+    var i=(y*s+x)*4,r=d[i],g=d[i+1],b=d[i+2];
+    sum+=0.299*r+0.587*g+0.114*b;
+    if(x<s*0.08||x>s*0.92||y<s*0.08){
+      edge++;var mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+      if(mn>225&&(mx-mn)<22)white++;
+    }
+  }
+  return{whitePct:edge?white/edge*100:0,brightness:sum/n};
+}
+function guidedTick(){
+  if(!gcam.stream||gcam.busy||!guidedVideo.videoWidth)return;
+  var sample=guidedSample();
+  var bgOk=sample&&sample.whitePct>=55;
+  var lightOk=sample&&sample.brightness>=80&&sample.brightness<=225;
+  if(sample){
+    setChip("chipGBg","الخلفية: "+(bgOk?"بيضاء كفاية ✓":"ليست بيضاء كفاية"),bgOk?"ok":"warn");
+    setChip("chipGLight","الإضاءة: "+(sample.brightness<80?"ضعيفة":sample.brightness>225?"قوية جداً":"مناسبة ✓"),lightOk?"ok":"warn");
+  }
+  if(!gcam.detector){setChip("chipGAlign","المحاذاة: ضبط يدوي بالإطار","");
+    if(window.__fupGuidedTick)window.__fupGuidedTick(false,
+      !bgOk?"الخلفية مو بيضاء كفاية — قف أمام حائط أبيض صافي":
+      (sample&&sample.brightness<80?"الإضاءة ضعيفة — واجه نافذة أو مصدر نور متساوٍ":
+      sample&&sample.brightness>225?"الإضاءة قوية جداً — خفّف النور المباشر على وجهك":
+      "اضبط وجهك يدوياً داخل الإطار"),true);
+    return}
+  gcam.busy=true;
+  gcam.detector.detect(guidedVideo).then(function(faces){
+    gcam.busy=false;
+    if(!gcam.stream)return;
+    var hint=null,aligned=false;
+    if(!faces||!faces.length){
+      hint="لا أرى وجهك — قرّب وجهك داخل الإطار البيضاوي";
+      setChip("chipGAlign","المحاذاة: لا وجه ظاهر","warn");
+    }else{
+      var b=faces[0].boundingBox,vw=guidedVideo.videoWidth,vh=guidedVideo.videoHeight;
+      var side=Math.min(vw,vh),ox=(vw-side)/2,oy=(vh-side)/2;
+      /* face centre as displayed: front preview mirrored, rear true-view */
+      var rawCx=((b.x+b.width/2)-ox)/side;
+      var cx=gcam.facing==="environment"?rawCx:1-rawCx;
+      var faceH=b.height/side;
+      var eyeY=((b.y+b.height*0.42)-oy)/side;
+      if(faceH<0.36)hint="قرّب شوي من الكاميرا";
+      else if(faceH>0.60)hint="ابعد شوي عن الكاميرا";
+      else if(cx<0.42)hint="حرّك وجهك يمين شوي";
+      else if(cx>0.58)hint="حرّك وجهك يسار شوي";
+      else if(eyeY<0.31)hint="أنزل وجهك شوي حتى تصل عيناك للخط الأخضر";
+      else if(eyeY>0.45)hint="ارفع وجهك شوي حتى تصل عيناك للخط الأخضر";
+      else if(!bgOk)hint="الخلفية مو بيضاء كفاية — قف أمام حائط أبيض صافي";
+      else if(sample&&sample.brightness<80)hint="الإضاءة ضعيفة — واجه نافذة أو مصدر نور متساوٍ";
+      else if(sample&&sample.brightness>225)hint="الإضاءة قوية جداً — خفّف النور المباشر على وجهك";
+      else{aligned=true;hint="ممتاز ✓ المحاذاة مضبوطة — التقط الآن"}
+      setChip("chipGAlign","المحاذاة: "+(aligned?"مضبوطة ✓":"تحتاج ضبطاً"),aligned?"ok":"warn");
+    }
+    guidedStage.classList.toggle("aligned",aligned);
+    guidedHint.textContent=hint;
+    if(window.__fupGuidedTick)window.__fupGuidedTick(aligned,hint,false);
+  }).catch(function(){gcam.busy=false});
+}
+function captureGuidedLive(){
+  if(!gcam.stream||!guidedVideo.videoWidth){
+    guidedHint.textContent="الكاميرا غير جاهزة بعد — انتظر ظهور وجهك داخل الإطار ثم التقط";return;
+  }
+  var vw=guidedVideo.videoWidth,vh=guidedVideo.videoHeight,side=Math.min(vw,vh);
+  var c=document.createElement("canvas");c.width=side;c.height=side;
+  var ctx=c.getContext("2d");
+  /* draw the raw frame (never the mirrored front preview) => the saved
+     photo is correctly oriented, unmirrored, for both cameras */
+  ctx.drawImage(guidedVideo,(vw-side)/2,(vh-side)/2,side,side,0,0,side,side);
+  c.toBlob(function(blob){
+    if(!blob){guidedHint.textContent="تعذّر التقاط الصورة — حاول مرة أخرى";return}
+    var file;
+    try{file=new File([blob],"DV-camera.jpg",{type:"image/jpeg"})}
+    catch(e){file=blob;file.type="image/jpeg"}
+    try{if(navigator.vibrate)navigator.vibrate(35)}catch(e){}
+    stopGuidedLive();
+    reviewGuided(file);
+  },"image/jpeg",0.95);
+}
+/* review retake: live preview first when it can open, system camera
+   as the clear secondary; system camera alone when live is blocked */
+function styleReviewRetake(excellent){
+  var liveAvail=guidedLiveAvailable()&&!guided.liveDenied;
+  var liveBtn=$("reviewRetakeLiveBtn"),label=$("reviewRetakeBtn");
+  liveBtn.classList.toggle("hidden",!liveAvail);
+  liveBtn.className="btn "+(excellent?"btn-ghost":"btn-gold")+(liveAvail?"":" hidden");
+  label.textContent=liveAvail?"📱 إعادة بكاميرا الجوال":"🔁 إعادة تصوير";
+  label.className="btn "+((!liveAvail&&!excellent)?"btn-gold":"btn-ghost");
+}
+$("guidedCaptureBtn").addEventListener("click",captureGuidedLive);
+$("guidedFlipBtn").addEventListener("click",switchGuidedCamera);
+$("guidedLiveRetryBtn").addEventListener("click",function(){startGuidedLive()});
+$("reviewRetakeLiveBtn").addEventListener("click",function(){openGuided(guided.target,true)});
+window.addEventListener("pagehide",function(){stopGuidedLive()});
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden){if(gcam.stream||gcam.opening)stopGuidedLive(true)}
+  else maybeResumeGuidedLive();
+});
+window.addEventListener("focus",function(){maybeResumeGuidedLive()});
+/* returning from the system camera without a shot (or back to the tab)
+   restarts the preview the user already allowed, so the frame never
+   sits empty; the delay lets a just-taken photo reach the review card
+   first, which stops the stream and cancels the resume */
+function maybeResumeGuidedLive(){
+  if(gcam.state!=="paused"||!gcam.wasLive)return;
+  if($("guidedCard").classList.contains("hidden")||document.hidden)return;
+  setTimeout(function(){
+    if(gcam.state==="paused"&&!$("guidedCard").classList.contains("hidden")&&!document.hidden)
+      startGuidedLive();
+  },600);
+}
+$("reviewUseBtn").addEventListener("click",function(){
+  if(!guided.file)return;
+  stopGuidedLive();
+  var file=guided.file,target=guided.target;
+  guided.file=null;guided.target=null;
+  placeGuidedCards();
+  $("guidedCard").classList.add("hidden");
+  $("reviewCard").classList.add("hidden");
+  loadFile(file,target);
+  if(guided.url){URL.revokeObjectURL(guided.url);guided.url=null}
+});
+
+/* face detection: native FaceDetector when present, otherwise a lazily
+   loaded in-browser model (photo never leaves the device; only the model
+   files download). Returns [{x,y,width,height}] in image pixels, or null
+   when no detector could run at all. */
+var faceLibPromise=null;
+function loadFaceLib(){
+  if(window.faceapi&&window.faceapi.nets&&window.faceapi.nets.tinyFaceDetector&&
+     window.faceapi.nets.tinyFaceDetector.isLoaded)
+    return Promise.resolve(true);
+  if(faceLibPromise)return faceLibPromise;
+  faceLibPromise=new Promise(function(resolve){
+    var done=false;
+    function finish(ok){
+      if(done)return;done=true;
+      /* a failed/timed-out load is never cached: the next attempt
+         retries from scratch instead of failing forever */
+      if(!ok)faceLibPromise=null;
+      resolve(ok);
+    }
+    /* hard cap: a hung CDN must never hang the verdict */
+    setTimeout(function(){finish(false)},12000);
+    function loadModel(){
+      if(!window.faceapi||!window.faceapi.nets){finish(false);return}
+      try{
+        window.faceapi.nets.tinyFaceDetector
+          .loadFromUri("https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model")
+          .then(function(){finish(true)},function(){finish(false)});
+      }catch(e){finish(false)}
+    }
+    if(window.faceapi){loadModel();return}
+    var sc=document.createElement("script");
+    sc.src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js";
+    sc.onload=loadModel;
+    sc.onerror=function(){finish(false)};
+    document.head.appendChild(sc);
+  });
+  return faceLibPromise;
+}
+function detectFaces(img,W,H){
+  var max=1024,scale=Math.min(1,max/Math.max(W,H));
+  var w=Math.max(2,Math.round(W*scale)),h=Math.max(2,Math.round(H*scale));
+  var c=document.createElement("canvas");c.width=w;c.height=h;
+  c.getContext("2d").drawImage(img,0,0,w,h);
+  function unscale(boxes){
+    return boxes.map(function(b){return{x:b.x/scale,y:b.y/scale,
+      width:b.width/scale,height:b.height/scale}})
+      .sort(function(a,b){return b.width*b.height-a.width*a.height});
+  }
+  function viaLib(){
+    var run=loadFaceLib().then(function(ok){
+      if(!ok||!window.faceapi)return null;
+      return window.faceapi.detectAllFaces(c,
+        new window.faceapi.TinyFaceDetectorOptions({inputSize:512,scoreThreshold:0.4}))
+        .then(function(dets){
+          return unscale(dets.map(function(d){return d.box}));
+        },function(){return null});
+    },function(){return null});
+    return run;
+  }
+  var work;
+  if("FaceDetector" in window){
+    try{
+      var fd=new window.FaceDetector({maxDetectedFaces:3,fastMode:false});
+      work=fd.detect(c).then(function(faces){
+        return unscale(faces.map(function(f){return f.boundingBox}));
+      },function(){return viaLib()});
+    }catch(e){work=viaLib()}
+  }else work=viaLib();
+  /* overall cap whichever detector runs: past this the verdict falls
+     back to the manual-alignment guidance instead of spinning */
+  var timeout=new Promise(function(res){setTimeout(function(){res(null)},9000)});
+  return Promise.race([work,timeout]).then(function(r){return r},function(){return null});
+}
+
+/* instant alignment verdict for one guided shot */
+function guidedVerdict(W,H,a,faces){
+  var items=[];
+  if(faces===null){
+    items.push(["warn","المحاذاة: تعذّر القياس التلقائي",
+      "لم يعمل كشف الوجه في هذا المتصفح الآن. قارن صورتك بالإطار البيضاوي أعلاه: وجهك داخله كاملاً وعيناك على الخط الأخضر، أو أعد التصوير."]);
+  }else if(!faces.length){
+    items.push(["bad","لا يظهر وجه واضح",
+      "لم أتعرف على وجه في الصورة. واجه الكاميرا مباشرة بإضاءة متساوية، وخلّ وجهك داخل الإطار، ثم أعد التصوير."]);
+  }else{
+    if(faces.length>1)
+      items.push(["bad","يظهر أكثر من شخص",
+        "الصورة يجب أن تكون لشخص واحد فقط. أعد التصوير وحدك أمام الحائط."]);
+    var b=faces[0];
+    /* same head estimates as the full check */
+    var top=Math.max(0,b.y-b.height*0.22),chin=Math.min(H,b.y+b.height*1.02);
+    var eye=b.y+b.height*0.42,faceX=b.x+b.width/2,headH=chin-top;
+    /* projected final crop, exactly like «ضبط تلقائي على الخطوط» */
+    var size=Math.min(headH/0.60,Math.min(W,H));
+    var cx=Math.max(size/2,Math.min(W-size/2,faceX));
+    var cy=Math.max(size/2,Math.min(H-size/2,eye+size*0.12));
+    var headPct=headH/size*100;
+    var eyePct=(cy+size/2-eye)/size*100;
+    var centerOff=(faceX-cx)/size*100;
+    var clipped=top<=H*0.01||chin>=H*0.99||b.x<=W*0.01||b.x+b.width>=W*0.99;
+    if(clipped)
+      items.push(["bad","الرأس مقصوص أو ملاصق للحافة",
+        "ابعد عن الكاميرا شوي حتى يظهر رأسك كاملاً من أعلى الشعر إلى الذقن مع هامش حوله."]);
+    else if(headPct>69)
+      items.push(["bad","قريب أكثر من اللازم — حجم الرأس "+Math.round(headPct)+"٪",
+        "الرأس أكبر من النطاق المطلوب (50–69٪) بعد القص. ابعد عن الكاميرا شوي (مسافة ذراع) وأعد التصوير."]);
+    else if(size<400)
+      items.push(["bad","بعيد أكثر من اللازم — حجم الرأس صغير",
+        "بعد القص ستكون الصورة أقل من 400 بكسل وتظهر ضبابية. قرّب من الكاميرا حتى يملأ رأسك الإطار أكثر."]);
+    else if(size<600)
+      items.push(["warn","حجم الرأس يحتاج تقريباً بسيطاً",
+        "بعد القص ستكون الصورة حوالي "+Math.round(size)+" بكسل (الأفضل 600 فأكثر). قرّب شوي من الكاميرا وأعد التصوير."]);
+    else
+      items.push(["ok","حجم الرأس مضبوط — "+Math.round(headPct)+"٪ بعد القص",
+        "رأسك يشغل حوالي "+Math.round(headH/Math.min(W,H)*100)+
+        "٪ من عرض الصورة، وبعد القص التلقائي يقع داخل النطاق المطلوب (50–69٪) وبأبعاد كافية لقص نظيف 600×600."]);
+    if(eyePct>=56&&eyePct<=69)
+      items.push(["ok","مستوى العينين مضبوط — "+Math.round(eyePct)+"٪ من الأسفل",
+        "داخل النطاق المطلوب (56–69٪) بعد القص."]);
+    else if(eyePct>69)
+      items.push(["warn","عيناك مرتفعتان في الإطار — "+Math.round(eyePct)+"٪ من الأسفل",
+        "اترك مسافة أكبر فوق رأسك: أنزل وجهك شوي داخل الإطار أو ارفع الكاميرا لمستوى عينيك."]);
+    else
+      items.push(["warn","عيناك منخفضتان في الإطار — "+Math.round(eyePct)+"٪ من الأسفل",
+        "ارفع وجهك شوي داخل الإطار أو أنزل الكاميرا لمستوى عينيك، مع هامش فوق الرأس."]);
+    if(Math.abs(centerOff)<=6)
+      items.push(["ok","الوجه في المنتصف","التوسيط الأفقي مضبوط."]);
+    else
+      items.push([Math.abs(centerOff)<=12?"warn":"bad",
+        "الوجه غير موسّط — منحرف "+Math.round(Math.abs(centerOff))+"٪",
+        "حرّك وجهك نحو منتصف الإطار حتى يتطابق أنفك مع الخط العمودي الأوسط."]);
+  }
+  if(a.whitePct>=75)
+    items.push(["ok","الخلفية بيضاء صافية",
+      "حوالي "+Math.round(a.whitePct)+"٪ من أطراف الصورة حول رأسك بيضاء/أوف-وايت."]);
+  else if(a.whitePct>=55)
+    items.push(["warn","الخلفية ليست صافية تماماً",
+      "حوالي "+Math.round(a.whitePct)+"٪ فقط من الأطراف بيضاء — قد توجد ظلال أو عناصر خلفك. قف أمام حائط أبيض صافي بإضاءة متساوية."]);
+  else
+    items.push(["bad","الخلفية ليست بيضاء",
+      "حوالي "+Math.round(a.whitePct)+"٪ فقط من الأطراف بيضاء. الشرط خلفية بيضاء صافية — غيّر مكانك أمام حائط أبيض وأعد التصوير."]);
+  if(a.brightness>=95&&a.brightness<=215)
+    items.push(["ok","الإضاءة مناسبة","إضاءة وجهك متوازنة بلا ظلام أو احتراق واضح."]);
+  else if(a.brightness<95)
+    items.push(["warn","الصورة مظلمة نسبياً",
+      "واجه نافذة أو مصدر نور متساوٍ، وتجنّب الظلال على الوجه والخلفية."]);
+  else
+    items.push(["warn","الصورة شديدة السطوع",
+      "خفّف النور المباشر على وجهك حتى لا تضيع الملامح."]);
+  if(a.sharpness>=260)
+    items.push(["ok","الحدة جيدة","الصورة واضحة التركيز بلا ضبابية مؤثرة."]);
+  else if(a.sharpness>=110)
+    items.push(["warn","الحدة متوسطة",
+      "ثبّت الجوال بيديك أو أسنده، ركّز على وجهك، وتجنّب التقريب الرقمي."]);
+  else
+    items.push(["bad","الصورة ضبابية",
+      "الجودة المنخفضة سبب رفض صريح. ثبّت الجوال، حسّن الإضاءة، وأعد التصوير."]);
+  var excellent=items.every(function(i){return i[0]==="ok"});
+  return{items:items,excellent:excellent};
+}
+
+function reviewGuided(file){
+  if(!/^image\//.test(file.type)){alert2("اختر ملف صورة من فضلك (JPEG أو PNG).");return}
+  stopGuidedLive();
+  guided.attempt++;
+  guided.file=file;
+  var token=++guided.token;
+  if(guided.url)URL.revokeObjectURL(guided.url);
+  guided.url=URL.createObjectURL(file);
+  var person=guided.target?findPerson(guided.target):null;
+  $("reviewSub").textContent="المحاولة رقم "+guided.attempt+
+    (person?" — لـ "+personLabel(person):"")+
+    ". أفحص حجم الرأس ومستوى العينين والتوسيط والخلفية والإضاءة والحدة…";
+  $("reviewImg").src=guided.url;
+  var verdict=$("reviewVerdict");
+  verdict.className="verdict checking";
+  verdict.textContent="جارٍ فحص المحاذاة… لحظات. لا تحتاج تنتظر: «إعادة تصوير» و«استخدامها رغم ذلك» يعملان الآن أيضاً.";
+  $("reviewChecks").innerHTML=skeletonRows(3);
+  /* never trap the user behind the check: both actions stay live
+     while detection runs, however slow the model download is */
+  setRetakeEnabled(true);
+  $("reviewUseBtn").disabled=false;
+  $("reviewUseBtn").textContent="استخدامها رغم ذلك";
+  $("reviewUseBtn").className="btn btn-ghost";
+  styleReviewRetake(false);
+  placeGuidedCards();
+  $("guidedCard").classList.add("hidden");
+  $("reviewCard").classList.remove("hidden");
+  animateIn($("reviewCard"));
+  $("reviewStage").classList.add("scanning");
+  $("reviewCard").scrollIntoView({behavior:"smooth"});
+  var img=new Image();
+  img.onload=function(){
+    if(token!==guided.token)return;
+    var W=img.naturalWidth,H=img.naturalHeight;
+    var a;
+    try{a=analyzeImage(img,W,H)}
+    catch(e){a={whitePct:0,brightness:150,sharpness:200}}
+    detectFaces(img,W,H).then(function(faces){
+      if(token!==guided.token)return;
+      var res=guidedVerdict(W,H,a,faces);
+      var icons={ok:"✓",warn:"!",bad:"✕"};
+      var ul=$("reviewChecks");ul.innerHTML="";
+      res.items.forEach(function(c,i){
+        var li=document.createElement("li");li.className="check "+c[0];
+        li.innerHTML='<span class="badge">'+icons[c[0]]+'</span><div><b>'+c[1]+'</b><p>'+c[2]+'</p></div>';
+        ul.appendChild(li);
+        setTimeout(function(){li.classList.add("show")},115*i+60);
+      });
+      var retake=$("reviewRetakeBtn"),use=$("reviewUseBtn");
+      $("reviewStage").classList.remove("scanning");
+      setRetakeEnabled(true);use.disabled=false;
+      if(res.excellent){
+        verdict.className="verdict ok";
+        verdict.textContent="✅ ممتازة، أكمل — المحاذاة والخلفية والإضاءة والحدة كلها مضبوطة. اضغط «ممتازة، أكمل» لتدخل الفحص الكامل والقص الآمن.";
+        use.textContent="✅ ممتازة، أكمل";
+        use.className="btn btn-gold";
+        styleReviewRetake(true);
+        verdict.classList.add("pop");celebrate(verdict);
+      }else{
+        var issues=res.items.filter(function(i){return i[0]!=="ok"}).length;
+        verdict.className="verdict bad";
+        verdict.innerHTML="<b>تحتاج إعادة تصوير</b> — "+issues+
+          (issues===1?" ملاحظة واحدة":" ملاحظات")+
+          " في الأسفل، عدّلها ثم اضغط «إعادة تصوير» وستفتح الكاميرا مباشرة. أو استخدمها رغم ذلك إن أردت.";
+        styleReviewRetake(false);
+        verdict.classList.add("pop");
+        use.textContent="استخدامها رغم ذلك";
+        use.className="btn btn-ghost";
+      }
+    });
+  };
+  img.onerror=function(){
+    if(token!==guided.token)return;
+    $("reviewStage").classList.remove("scanning");
+    verdict.className="verdict bad pop";
+    verdict.innerHTML="<b>تعذّرت قراءة الصورة الملتقطة.</b> اضغط «إعادة تصوير» وحاول مرة أخرى.";
+    setRetakeEnabled(true);
+    $("reviewUseBtn").disabled=false;
+  };
+  img.src=guided.url;
+  /* watchdog: if anything above ever stalls (decode, detector, CDN),
+     the manual fallback verdict appears instead of endless checking */
+  setTimeout(function(){
+    if(token!==guided.token)return;
+    if(!$("reviewCard").classList.contains("hidden")&&
+       verdict.classList.contains("checking")){
+      $("reviewStage").classList.remove("scanning");
+      verdict.className="verdict bad pop";
+      verdict.innerHTML="<b>طال الفحص التلقائي.</b> قارن صورتك بالإطار البيضاوي والخط الأخضر بنفسك: إن كان وجهك داخله كاملاً وعيناك على الخط، اضغط «استخدامها رغم ذلك»، وإلا «إعادة تصوير».";
+      setRetakeEnabled(true);
+      $("reviewUseBtn").disabled=false;
+    }
+  },14000);
+}
+
+/* ---------- live guided camera ---------- */
+/* facing ("user" front / "environment" rear) is kept for the whole
+   session, so reopening the live camera — including from a family
+   card, which shares this same section — reuses the last choice. */
+var cam={stream:null,timer:null,auto:false,stable:0,detector:null,busy:false,
+  opening:false,switching:false,facing:"user"};
+var camVideo=$("camVideo"),camStage=$("camStage"),camHint=$("camHint"),camErr=$("camErr");
+function setChip(id,txt,cls){var e=$(id);e.textContent=txt;e.className="camchip"+(cls?" "+cls:"")}
+function camSetControlsEnabled(on){
+  $("shutterBtn").disabled=!on;
+  $("autoCapBtn").disabled=!on;
+  $("camFlipBtn").disabled=!on;
+}
+function camFacingLabel(f){return f==="environment"?"الخلفية":"الأمامية"}
+/* Reflect cam.facing in the UI: flip-button text names the camera you
+   would switch TO, the chip names the current one, and the preview is
+   mirrored only for the front camera. */
+function updateCamFacingUI(){
+  var rear=cam.facing==="environment";
+  camStage.classList.toggle("rear",rear);
+  var btn=$("camFlipBtn");
+  btn.textContent="🔄 تبديل للكاميرا "+camFacingLabel(rear?"user":"environment");
+  btn.setAttribute("aria-label","تبديل للكاميرا "+camFacingLabel(rear?"user":"environment"));
+  setChip("chipCam","الكاميرا: "+camFacingLabel(cam.facing),"");
+}
+function camNotice(msg){
+  var n=$("camNotice");
+  if(msg){n.textContent=msg;n.classList.remove("hidden")}
+  else{n.textContent="";n.classList.add("hidden")}
+}
+/* Open a stream for one facing: exact first, then ideal, then plain
+   facingMode, then any camera. Permission/policy refusals are not
+   retried — simpler constraints cannot change them. If the browser
+   reports the actual facingMode and it is not the one requested (the
+   video:true fallback can hand back the other camera), that counts as
+   failure so the preview mirroring never lies about the camera. */
+function getCamStream(facing){
+  var attempts=[
+    {video:{facingMode:{exact:facing},width:{ideal:1280},height:{ideal:1280}},audio:false},
+    {video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:1280}},audio:false},
+    {video:{facingMode:facing},audio:false},
+    {video:true,audio:false}
+  ];
+  function tryAttempt(i){
+    return navigator.mediaDevices.getUserMedia(attempts[i]).then(function(stream){
+      var track=stream.getVideoTracks&&stream.getVideoTracks()[0];
+      var actual=track&&track.getSettings?track.getSettings().facingMode:null;
+      if(actual&&actual!==facing){
+        stream.getTracks().forEach(function(t){t.stop()});
+        var e=new Error("wrong facingMode: "+actual);e.name="OverconstrainedError";
+        throw e;
+      }
+      return stream;
+    }).catch(function(err){
+      var n=err&&err.name;
+      var retryable=(n==="OverconstrainedError"||n==="NotFoundError"||
+        n==="DevicesNotFoundError"||n==="TypeError"||
+        n==="NotReadableError"||n==="TrackStartError"||n==="AbortError");
+      if(retryable&&i<attempts.length-1)return tryAttempt(i+1);
+      throw err;
+    });
+  }
+  return tryAttempt(0);
+}
+/* Attach a fresh stream and (re)start preview + alignment ticks. */
+function attachCamStream(stream,facing){
+  cam.stream=stream;cam.facing=facing;cam.stable=0;
+  camVideo.srcObject=stream;
+  updateCamFacingUI();
+  camSetControlsEnabled(true);
+  var playPromise=null;
+  try{playPromise=camVideo.play()}catch(e){playPromise=null}
+  if(playPromise&&playPromise.catch)playPromise.catch(function(){/* preview starts on metadata */});
+  camHint.textContent="ضع وجهك داخل الإطار البيضاوي وعينيك على الخط الأخضر";
+  if("FaceDetector" in window&&!cam.detector){
+    try{cam.detector=new window.FaceDetector({maxDetectedFaces:1,fastMode:true})}catch(e){cam.detector=null}
+  }
+  if(!cam.detector)
+    camHint.textContent="كشف الوجه غير متاح في متصفحك — اضبط وجهك يدوياً داخل الإطار ثم اضغط زر الالتقاط";
+  if(cam.timer)clearInterval(cam.timer);
+  cam.timer=setInterval(camTick,450);
+}
+function camErrorText(err){
+  var name=err&&err.name;
+  if(name==="NotAllowedError"||name==="SecurityError"){
+    /* Reached only at the top level (embedded/policy-blocked contexts
+       never open this section), so this is a real permission refusal. */
+    return "المتصفح رفض إذن الكاميرا أو هو محجوب في إعدادات هذا الموقع. في <span class=\"ltr\">Safari</span>: اضغط زر <span class=\"ltr\">AA</span> بجانب شريط العنوان ← «إعدادات الموقع» ← «الكاميرا» ← «سماح»، ثم اضغط «إعادة محاولة الكاميرا المباشرة» في الأسفل. وإن لم تجد الخيار، افتح إعدادات الآيفون ← <span class=\"ltr\">Safari</span> ← «الكاميرا» واختر «اسأل» أو «سماح». أو تابع مباشرة بـ<b>«التصوير الموجّه بكاميرا الجوال»</b> في الأسفل — يفتح كاميرا جوالك نفسها دون إذن متصفح، مع فحص محاذاة فوري.";
+  }
+  if(name==="NotFoundError"||name==="DevicesNotFoundError"){
+    return "لم أجد كاميرا متاحة على هذا الجهاز رغم تجربة إعدادات أبسط. تأكد أن الجهاز فيه كاميرا وأنها غير محجوبة من إعدادات النظام.";
+  }
+  if(name==="OverconstrainedError"){
+    return "كاميرا هذا الجهاز لا تدعم الإعدادات المطلوبة، حتى بعد تجربة إعدادات أبسط تلقائياً.";
+  }
+  if(name==="NotReadableError"||name==="TrackStartError"){
+    return "الكاميرا مشغولة أو تعذّر تشغيلها الآن. أغلق أي تطبيق أو صفحة أخرى تستخدم الكاميرا، ثم اضغط «إعادة المحاولة».";
+  }
+  if(name==="AbortError"){
+    return "توقفت محاولة فتح الكاميرا قبل اكتمالها. اضغط «إعادة المحاولة».";
+  }
+  return "حدث خطأ غير متوقع عند فتح الكاميرا. اضغط «إعادة المحاولة»، أو تابع بالبدائل في الأسفل.";
+}
+function camFail(msg,err){
+  stopCamera();
+  camSetControlsEnabled(false);
+  var name=err&&err.name;
+  camErr.classList.remove("hidden");
+  camErr.innerHTML="<b>تعذّر فتح الكاميرا المباشرة.</b> "+msg+
+    (name?"<br><small>رمز الخطأ من المتصفح: <span class=\"ltr\">"+name+"</span></small>":"")+
+    "<br>لا مشكلة — التصوير الموجّه يعمل هنا مباشرة، وستدخل صورتك نفس الفحص والقص كاملاً:"+
+    "<div class=\"btnrow\">"+
+    "<button class=\"btn btn-gold\" type=\"button\" data-camact=\"guided\">📸 تصوير موجّه بكاميرا الجوال</button>"+
+    "<label class=\"btn btn-navy\" data-camact=\"pick\" for=\""+(pendingCamTarget?"famFileInput":"fileInput")+"\">📁 اختيار صورة من الجهاز</label>"+
+    "<button class=\"btn btn-ghost btn-small\" type=\"button\" data-camact=\"retry\">إعادة محاولة الكاميرا المباشرة</button>"+
+    "</div>";
+  camHint.textContent="تعذّر فتح الكاميرا — اتبع الإرشاد في الأسفل أو استخدم التصوير الموجّه";
+}
+camErr.addEventListener("click",function(ev){
+  var btn=ev.target&&ev.target.closest?ev.target.closest("[data-camact]"):null;
+  if(!btn)return;
+  var act=btn.getAttribute("data-camact");
+  if(act==="retry"){openLiveCamera(pendingCamTarget);return}
+  if(act==="guided"){
+    try{if(navigator.vibrate)navigator.vibrate(35)}catch(e){}
+    var target=pendingCamTarget;pendingCamTarget=null;
+    closeCamera(true);openGuided(target);return;
+  }
+  /* the label opens its file input natively; just record the family target */
+  if(pendingCamTarget)pendingFileTarget=pendingCamTarget;
+});
+function stopCamera(){
+  if(cam.timer){clearInterval(cam.timer);cam.timer=null}
+  if(cam.stream){cam.stream.getTracks().forEach(function(t){t.stop()});cam.stream=null}
+  camVideo.srcObject=null;cam.stable=0;camStage.classList.remove("aligned");
+}
+function closeCamera(hide){
+  stopCamera();
+  camSetControlsEnabled(false);
+  if(hide!==false)$("cameraCard").classList.add("hidden");
+}
+var pendingCamTarget=null;
+function openLiveCamera(targetId){
+  if(cam.opening)return;
+  /* Embedded frame / camera policy block: never show the live section —
+     go straight to guided capture with the phone's own camera. */
+  if(liveCameraIsBlocked()){openGuided(targetId||null);return}
+  pendingCamTarget=targetId||null;
+  var lbl=$("camTargetLabel"),person=targetId?findPerson(targetId):null;
+  if(person){lbl.textContent="📸 التصوير الآن لـ: "+personLabel(person)+" — ستُحفظ الصورة في بطاقته وتدخل فحصه المستقل.";
+    lbl.classList.remove("hidden");}
+  else lbl.classList.add("hidden");
+  stopCamera();
+  camSetControlsEnabled(false);
+  $("guidedCard").classList.add("hidden");
+  $("reviewCard").classList.add("hidden");
+  $("cameraCard").classList.remove("hidden");
+  animateIn($("cameraCard"));
+  camErr.classList.add("hidden");
+  camNotice(null);
+  updateCamFacingUI();
+  setChip("chipAlign","المحاذاة: —","");
+  setChip("chipBg","الخلفية: —","");
+  setChip("chipLight","الإضاءة: —","");
+  camHint.textContent="جارٍ فتح الكاميرا "+camFacingLabel(cam.facing)+"… اسمح بالوصول إن طلب المتصفح إذناً.";
+  /* Called synchronously inside the user's tap (gesture preserved).
+     Opens the session's chosen facing (front by default; rear if the
+     user switched earlier). If the rear camera cannot open, fall back
+     to the front one with a clear notice instead of a dead preview. */
+  var want=cam.facing;
+  cam.opening=true;
+  var opening=getCamStream(want);
+  $("cameraCard").scrollIntoView({behavior:"smooth"});
+  opening.then(function(stream){
+    cam.opening=false;
+    attachCamStream(stream,want);
+  }).catch(function(err){
+    if(want!=="environment"){cam.opening=false;camFail(camErrorText(err),err);return}
+    getCamStream("user").then(function(stream){
+      cam.opening=false;
+      attachCamStream(stream,"user");
+      camNotice("⚠️ تعذّر فتح الكاميرا الخلفية على هذا الجهاز أو المتصفح، ففتحت لك الكاميرا الأمامية بدلاً منها. المعاينة تعمل كما هي، ويمكنك إعادة محاولة التبديل من الزر داخل المعاينة.");
+    }).catch(function(err2){
+      cam.opening=false;
+      camFail(camErrorText(err2),err2);
+    });
+  });
+}
+/* Flip between front and rear: stop the current stream's tracks first
+   (many phones cannot run both), then getUserMedia with the new
+   facing. On failure, reopen the previous camera and say so — the
+   preview is never left broken. */
+function switchCamera(){
+  if(cam.opening||cam.switching||!cam.stream)return;
+  var from=cam.facing;
+  var to=from==="environment"?"user":"environment";
+  cam.switching=true;
+  camSetControlsEnabled(false);
+  camNotice(null);
+  camHint.textContent="جارٍ التبديل إلى الكاميرا "+camFacingLabel(to)+"…";
+  stopCamera();
+  getCamStream(to).then(function(stream){
+    cam.switching=false;
+    attachCamStream(stream,to);
+  }).catch(function(){
+    getCamStream(from).then(function(stream){
+      cam.switching=false;
+      attachCamStream(stream,from);
+      camNotice("⚠️ تعذّر فتح الكاميرا "+camFacingLabel(to)+" على هذا الجهاز أو المتصفح، فرجعنا للكاميرا "+camFacingLabel(from)+" والمعاينة تعمل كما كانت. إن كنت تريد الخلفية تحديداً، جرّب «التصوير الموجّه بكاميرا الجوال» وبدّل الكاميرا من داخل تطبيق الكاميرا نفسه.");
+    }).catch(function(err){
+      cam.switching=false;
+      camFail(camErrorText(err),err);
+    });
+  });
+}
+$("camFlipBtn").addEventListener("click",switchCamera);
+/* the guided card is the live-preview path now; no duplicate entry */
+$("camCloseBtn").addEventListener("click",function(){closeCamera(true)});
+$("autoCapBtn").addEventListener("click",function(){
+  cam.auto=!cam.auto;cam.stable=0;
+  this.setAttribute("aria-pressed",cam.auto?"true":"false");
+  this.textContent="الالتقاط التلقائي: "+(cam.auto?"تشغيل":"إيقاف");
+});
+window.addEventListener("pagehide",function(){stopCamera()});
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden&&cam.stream)closeCamera(true);
+});
+
+/* sample corners/brightness from the live frame */
+function camSample(){
+  if(!camVideo.videoWidth)return null;
+  var s=96,c=document.createElement("canvas");c.width=s;c.height=s;
+  var ctx=c.getContext("2d",{willReadFrequently:true});
+  var side=Math.min(camVideo.videoWidth,camVideo.videoHeight);
+  ctx.drawImage(camVideo,(camVideo.videoWidth-side)/2,(camVideo.videoHeight-side)/2,side,side,0,0,s,s);
+  var d=ctx.getImageData(0,0,s,s).data,white=0,edge=0,sum=0,n=s*s;
+  for(var y=0;y<s;y++)for(var x=0;x<s;x++){
+    var i=(y*s+x)*4,r=d[i],g=d[i+1],b=d[i+2];
+    sum+=0.299*r+0.587*g+0.114*b;
+    if(x<s*0.08||x>s*0.92||y<s*0.08){
+      edge++;var mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+      if(mn>225&&(mx-mn)<22)white++;
+    }
+  }
+  return{whitePct:edge?white/edge*100:0,brightness:sum/n};
+}
+
+function camTick(){
+  if(!cam.stream||cam.busy||!camVideo.videoWidth)return;
+  var sample=camSample();
+  var bgOk=sample&&sample.whitePct>=55;
+  var lightOk=sample&&sample.brightness>=80&&sample.brightness<=225;
+  if(sample){
+    setChip("chipBg","الخلفية: "+(bgOk?"بيضاء كفاية ✓":"ليست بيضاء كفاية"),bgOk?"ok":"warn");
+    setChip("chipLight","الإضاءة: "+(sample.brightness<80?"ضعيفة":sample.brightness>225?"قوية جداً":"مناسبة ✓"),lightOk?"ok":"warn");
+  }
+  if(!cam.detector){setChip("chipAlign","المحاذاة: ضبط يدوي بالإطار","");return}
+  cam.busy=true;
+  cam.detector.detect(camVideo).then(function(faces){
+    cam.busy=false;
+    if(!cam.stream)return;
+    var hint=null,aligned=false;
+    if(!faces||!faces.length){
+      hint="لا أرى وجهك — قرّب وجهك داخل الإطار البيضاوي";
+      setChip("chipAlign","المحاذاة: لا وجه ظاهر","warn");
+    }else{
+      var b=faces[0].boundingBox,vw=camVideo.videoWidth,vh=camVideo.videoHeight;
+      var side=Math.min(vw,vh),ox=(vw-side)/2,oy=(vh-side)/2;
+      /* face centre as displayed in the square preview: the front
+         preview is mirrored, the rear preview is not */
+      var rawCx=((b.x+b.width/2)-ox)/side;
+      var cx=cam.facing==="environment"?rawCx:1-rawCx;
+      var faceH=b.height/side;
+      var eyeY=((b.y+b.height*0.42)-oy)/side;
+      if(faceH<0.36)hint="قرّب شوي من الكاميرا";
+      else if(faceH>0.60)hint="ابعد شوي عن الكاميرا";
+      else if(cx<0.42)hint="حرّك وجهك يمين شوي";
+      else if(cx>0.58)hint="حرّك وجهك يسار شوي";
+      else if(eyeY<0.31)hint="أنزل وجهك شوي حتى تصل عيناك للخط الأخضر";
+      else if(eyeY>0.45)hint="ارفع وجهك شوي حتى تصل عيناك للخط الأخضر";
+      else if(!bgOk)hint="الخلفية مو بيضاء كفاية — قف أمام حائط أبيض صافي";
+      else if(sample&&sample.brightness<80)hint="الإضاءة ضعيفة — واجه نافذة أو مصدر نور متساوٍ";
+      else if(sample&&sample.brightness>225)hint="الإضاءة قوية جداً — خفّف النور المباشر على وجهك";
+      else{aligned=true;hint="ممتاز ✓ المحاذاة مضبوطة — التقط الآن"}
+      setChip("chipAlign","المحاذاة: "+(aligned?"مضبوطة ✓":"تحتاج ضبطاً"),aligned?"ok":"warn");
+    }
+    camStage.classList.toggle("aligned",aligned);
+    if(aligned&&cam.auto){
+      cam.stable++;
+      var left=Math.max(0,6-cam.stable);
+      camHint.textContent=left>0
+        ?"ثبّت مكانك… التقاط تلقائي خلال "+Math.ceil(left*0.45)+" ثوانٍ تقريباً"
+        :"جارٍ الالتقاط…";
+      if(cam.stable>=6){cam.stable=0;capturePhoto();return}
+    }else{
+      cam.stable=0;camHint.textContent=hint;
+    }
+  }).catch(function(){cam.busy=false});
+}
+
+function capturePhoto(){
+  if(!cam.stream||!camVideo.videoWidth){
+    camHint.textContent="الكاميرا غير جاهزة بعد — انتظر ظهور المعاينة ثم التقط";return;
+  }
+  var vw=camVideo.videoWidth,vh=camVideo.videoHeight,side=Math.min(vw,vh);
+  var c=document.createElement("canvas");c.width=side;c.height=side;
+  var ctx=c.getContext("2d");
+  /* draw the raw frame (never the mirrored front preview) => the saved
+     photo is correctly oriented, unmirrored, for both cameras */
+  ctx.drawImage(camVideo,(vw-side)/2,(vh-side)/2,side,side,0,0,side,side);
+  c.toBlob(function(blob){
+    if(!blob){camHint.textContent="تعذّر التقاط الصورة — حاول مرة أخرى";return}
+    var file;
+    try{file=new File([blob],"DV-camera.jpg",{type:"image/jpeg"})}
+    catch(e){file=blob;file.type="image/jpeg"}
+    var target=pendingCamTarget;pendingCamTarget=null;
+    closeCamera(true);
+    loadFile(file,target);
+  },"image/jpeg",0.95);
+}
+$("shutterBtn").addEventListener("click",capturePhoto);
+
+/* ---------- experimental white-background preview ---------- */
 $("expBtn").addEventListener("click",function(){
   if(!state.img)return;
   var px=600,src=makeCropCanvas(px),ctx=src.getContext("2d",{willReadFrequently:true});
