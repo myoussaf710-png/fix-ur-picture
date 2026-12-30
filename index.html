@@ -1460,7 +1460,7 @@
   <!-- experimental -->
   <section class="card exp hidden" id="expCard">
     <h2>🧪 معاينة تجريبية بخلفية بيضاء</h2>
-    <p class="sub">هذه المعاينة لترى <b>الشكل المطلوب فقط</b> قبل إعادة التصوير أمام حائط أبيض. وزارة الخارجية تمنع التعديل الرقمي الذي يغيّر المظهر، لذلك <b>لا يوجد زر تنزيل أو حفظ لهذه المعاينة إطلاقاً</b> — التنزيل دائماً للنسخة الآمنة المقصوصة من صورتك الأصلية. العزل هنا تقريب لوني بسيط داخل متصفحك وقد يخطئ عند حواف الشعر والملابس الفاتحة.</p>
+    <p class="sub">هذه المعاينة لترى <b>الشكل المطلوب فقط</b> قبل إعادة التصوير أمام حائط أبيض. وزارة الخارجية تمنع التعديل الرقمي الذي يغيّر المظهر، لذلك <b>لا يوجد زر تنزيل أو حفظ لهذه المعاينة إطلاقاً</b> — التنزيل دائماً للنسخة الآمنة المقصوصة من صورتك الأصلية. العزل هنا بنموذج ذكاء اصطناعي يفرّغ الخلفية داخل متصفحك فقط ويُحمَّل عند ضغط الزر، وقد يخطئ عند حواف الشعر الدقيقة.</p>
     <div class="btnrow" style="justify-content:flex-start;margin-top:0">
       <button class="btn btn-ghost" id="expBtn" type="button">👁️ توليد المعاينة التجريبية</button>
       <label style="display:flex;align-items:center;gap:10px;font-weight:750;font-size:14px">قوة العزل <input type="range" id="expStrength" min="0" max="100" value="50" style="flex:1;min-height:44px" aria-label="قوة عزل الخلفية"></label>
@@ -3342,67 +3342,74 @@ function capturePhoto(){
 $("shutterBtn").addEventListener("click",capturePhoto);
 
 /* ---------- experimental white-background preview ---------- */
-/* Flood-fill from the borders only: pixels similar to the background colour
-   are whitened ONLY if connected to the image edge, so face, hair and light
-   clothes inside the frame are never whitened (2026-12-30 fix). */
+/* Real person segmentation (MediaPipe selfie segmenter), loaded ONLY when the
+   user presses the preview button (approved 2026-12-30). The photo never
+   leaves the browser; the model + wasm download once and are cached. */
+var expSegmenter=null,expLoading=null;
+function loadSegmenter(){
+  if(expSegmenter)return Promise.resolve(expSegmenter);
+  if(expLoading)return expLoading;
+  expLoading=import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs")
+    .then(function(mp){
+      return mp.FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm")
+      .then(function(vision){
+        var opts={baseOptions:{
+            modelAssetPath:"https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
+            delegate:"GPU"},
+          runningMode:"IMAGE",outputConfidenceMasks:true,outputCategoryMask:false};
+        return mp.ImageSegmenter.createFromOptions(vision,opts)
+          .catch(function(){opts.baseOptions.delegate="CPU";
+            return mp.ImageSegmenter.createFromOptions(vision,opts)});
+      });
+    }).then(function(seg){expSegmenter=seg;return seg});
+  return expLoading;
+}
 $("expBtn").addEventListener("click",function(){
   if(!state.img)return;
-  var px=600,src=makeCropCanvas(px),ctx=src.getContext("2d",{willReadFrequently:true});
-  var imgData=ctx.getImageData(0,0,px,px),d=imgData.data;
-  /* estimate background colour from the top corners and top edge */
-  var samples=[[4,4],[px-5,4],[px>>1,4],[4,px>>2],[px-5,px>>2]],br=0,bg=0,bb=0;
-  samples.forEach(function(p){var i=(p[1]*px+p[0])*4;br+=d[i];bg+=d[i+1];bb+=d[i+2]});
-  br/=samples.length;bg/=samples.length;bb/=samples.length;
-  function distAt(i){var dr=d[i]-br,dg=d[i+1]-bg,db=d[i+2]-bb;
-    return Math.sqrt(dr*dr+dg*dg+db*db)}
-  /* subject protection zone: the head/shoulders area is never whitened,
-     even when skin or clothes are close to the background colour */
-  function inSubject(x,y){
-    var dx=(x-px*0.5)/(px*0.31),dy=(y-px*0.44)/(px*0.36);
-    return dx*dx+dy*dy<1;
-  }
-  var strength=(+$("expStrength").value||50)/100;
-  var seedTol=46+strength*48,growTol=38+strength*48;
-  var mask=new Uint8Array(px*px),queue=new Int32Array(px*px),qh=0,qt=0;
-  function seed(x,y){var n=y*px+x;
-    if(!mask[n]&&!inSubject(x,y)&&distAt(n*4)<seedTol){mask[n]=1;queue[qt++]=n}}
-  for(var x=0;x<px;x++)seed(x,0);
-  var sideLimit=Math.floor(px*0.72);
-  for(var y=0;y<sideLimit;y++){seed(0,y);seed(px-1,y)}
-  while(qh<qt){
-    var n=queue[qh++],nx=n%px,ny=(n/px)|0;
-    var nb=[nx>0?n-1:-1,nx<px-1?n+1:-1,ny>0?n-px:-1,ny<px-1?n+px:-1];
-    for(var k=0;k<4;k++){var m=nb[k];
-      if(m>=0&&!mask[m]&&!inSubject(m%px,(m/px)|0)&&distAt(m*4)<growTol){mask[m]=1;queue[qt++]=m}}
-  }
-  var out=ctx.createImageData(px,px),o=out.data;
-  for(var n2=0;n2<px*px;n2++){
-    var i2=n2*4;
-    if(mask[n2]){
-      var t=Math.max(0,Math.min(1,(distAt(i2)-26)/44));
-      o[i2]=d[i2]*t+255*(1-t);
-      o[i2+1]=d[i2+1]*t+255*(1-t);
-      o[i2+2]=d[i2+2]*t+255*(1-t);
-    }else{
-      o[i2]=d[i2];o[i2+1]=d[i2+1];o[i2+2]=d[i2+2];
+  var btn=$("expBtn"),oldText=btn.textContent;
+  btn.disabled=true;btn.textContent="جارٍ تحميل نموذج العزل…";
+  loadSegmenter().then(function(seg){
+    btn.textContent="جارٍ عزل الخلفية…";
+    var px=600,src=makeCropCanvas(px),ctx=src.getContext("2d",{willReadFrequently:true});
+    var result=seg.segment(src);
+    var mask=result.confidenceMasks&&result.confidenceMasks[0];
+    if(!mask)throw new Error("no mask");
+    var conf=mask.getAsFloat32Array(),mw=mask.width,mh=mask.height;
+    var imgData=ctx.getImageData(0,0,px,px),d=imgData.data;
+    var strength=(+$("expStrength").value||50)/100;
+    var threshold=0.32+strength*0.42,feather=0.16;
+    for(var y=0;y<px;y++){
+      var my=Math.min(mh-1,(y*mh/px)|0);
+      for(var x=0;x<px;x++){
+        var mx=Math.min(mw-1,(x*mw/px)|0);
+        var a=(conf[my*mw+mx]-threshold)/feather;
+        a=a<0?0:a>1?1:a;
+        var i=(y*px+x)*4;
+        d[i]=d[i]*a+255*(1-a);
+        d[i+1]=d[i+1]*a+255*(1-a);
+        d[i+2]=d[i+2]*a+255*(1-a);
+        d[i+3]=255;
+      }
     }
-    o[i2+3]=255;
-  }
-  if(qt<px*px*0.02){
+    if(result.close)result.close();
+    ctx.putImageData(imgData,0,0);
+    /* baked-in warning stripe so even a screenshot carries it */
+    ctx.fillStyle="rgba(179,38,30,.94)";ctx.fillRect(0,px-64,px,64);
+    ctx.fillStyle="#ffffff";ctx.textAlign="center";
+    ctx.font="700 30px 'IBM Plex Sans Arabic',sans-serif";
+    ctx.fillText("معاينة تجريبية — لا تستخدمها للتقديم",px/2,px-24);
     $("expImg").src=src.toDataURL("image/jpeg",0.9);
     $("expFrame").classList.remove("hidden");
     $("expFrame").scrollIntoView({behavior:"smooth",block:"center"});
-    return;
-  }
-  ctx.putImageData(out,0,0);
-  /* baked-in warning stripe so even a screenshot carries it */
-  ctx.fillStyle="rgba(179,38,30,.94)";ctx.fillRect(0,px-64,px,64);
-  ctx.fillStyle="#ffffff";ctx.textAlign="center";
-  ctx.font="700 30px 'IBM Plex Sans Arabic',sans-serif";
-  ctx.fillText("معاينة تجريبية — لا تستخدمها للتقديم",px/2,px-24);
-  $("expImg").src=src.toDataURL("image/jpeg",0.9);
-  $("expFrame").classList.remove("hidden");
-  $("expFrame").scrollIntoView({behavior:"smooth",block:"center"});
+  }).catch(function(err){
+    expLoading=null;
+    btn.textContent="تعذّر تحميل نموذج العزل — تحقق من الاتصال وحاول مجددًا";
+    setTimeout(function(){btn.textContent=oldText},3500);
+  }).then(function(){
+    btn.disabled=false;
+    if(btn.textContent.indexOf("تعذّر")<0)btn.textContent=oldText;
+  });
 });
 /* ---------- family mode ---------- */
 var family=[],famSeq=0,activeId=null,pendingFileTarget=null;
